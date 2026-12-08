@@ -32,6 +32,6 @@ calculate smooth normals again.
 
 Example (a bump 6 mm high in a region, then remove half of the noise of a patch with a guaranteed region):
 ```json
-[{"op":"sculpt_stroke","object":"Rock","brush":"draw","path_m":[[0.0,-0.5,0.1]],"radius_m":0.05,"target_displacement_m":0.006,"region":{"center_m":[0.0,-0.5,0.1],"radius_m":0.05},"one_sided":true},
- {"op":"sculpt_stroke","object":"Rock","brush":"smooth","path_m":[[0.2,-0.45,-0.2]],"radius_m":0.09,"target_noise_reduction":0.5,"region":{"center_m":[0.2,-0.45,-0.2],"radius_m":0.07}}]
+[{"op":"sculpt_stroke","object":"Rock","brush":"draw","path_m":[[0.27,0.19,0.415]],"radius_m":0.05,"target_displacement_m":0.006,"region":{"center_m":[0.27,0.19,0.415],"radius_m":0.05},"one_sided":true},
+ {"op":"sculpt_stroke","object":"Rock","brush":"smooth","path_m":[[0.2,-0.45,-0.2]],"radius_m":0.14,"target_noise_reduction":0.5,"region":{"center_m":[0.2,-0.45,-0.2],"radius_m":0.07}}]
 ```

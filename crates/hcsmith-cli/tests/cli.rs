@@ -75,23 +75,9 @@ fn spec_names_no_task_folder_path() {
         let end = [rest.find("\n### "), rest.find("\n## ")].into_iter().flatten().min().unwrap_or(rest.len());
         rest[..end].to_string()
     };
-    // R9: the CSG docs must not name or repeat the held-out CSG bench tasks (wheel, well). The sculpt section has
-    // its own guard list below; its brush example uses "radius_m":0.09, which is not a CSG value.
-    let sculpt_head = "\n### sculpt";
-    let no_sculpt = match s.find(sculpt_head) {
-        Some(i) => {
-            let rest = &s[i + sculpt_head.len()..];
-            let end = [rest.find("\n### "), rest.find("\n## ")].into_iter().flatten().min().unwrap_or(rest.len());
-            format!("{}{}", &s[..i], &rest[end..])
-        }
-        None => s.clone(),
-    };
+    // R9: the CSG docs must not name or repeat the held-out CSG bench tasks (wheel, well).
     for bad in ["spoke", "wheel", "well ", "shaft", "plinth", "0.44", "1.60", "\"radius_m\":0.09", "\"radius_m\":0.02", "\"outer_radius_m\":0.5", "\"inner_radius_m\":0.44", "315"] {
-        assert!(!no_sculpt.contains(bad), "spec contains held-out task word or value {bad:?}");
-    }
-    // The words of the CSG tasks stay out of the whole spec.
-    for bad in ["spoke", "wheel", "well ", "shaft", "plinth"] {
-        assert!(!s.contains(bad), "spec contains held-out task word {bad:?}");
+        assert!(!s.contains(bad), "spec contains held-out task word or value {bad:?}");
     }
     let sculpt = section("sculpt");
     assert!(sculpt.contains("Notes (sculpt)") && sculpt.contains("**sculpt_stroke**"));
@@ -103,7 +89,7 @@ fn spec_names_no_task_folder_path() {
     for bad in [
         "0.008", "8 mm", "0.02 m", "0.4583", "60 %", "0.6 =", "\"radius_m\":0.1}", "\"radius_m\":0.1]",
         "\"target_displacement_m\":0.02", "\"target_displacement_m\":0.008", "\"target_noise_reduction\":0.6",
-        "[0.5,0.0,0.0]", "[0.5, 0, 0]", "[0.0,-0.5,0.0]", "[0, -0.5, 0]",
+        "[0.5,0.0,0.0]", "[0.5, 0, 0]", "[0.0,-0.5,0.0]", "[0, -0.5, 0]", "[0.0,-0.5,", "[0,-0.5,",
     ] {
         assert!(!sculpt.contains(bad), "sculpt section contains task value {bad:?}");
     }
