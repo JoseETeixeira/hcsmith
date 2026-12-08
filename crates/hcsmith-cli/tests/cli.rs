@@ -238,3 +238,24 @@ fn sculpt_guide_example_runs() {
     let r = &lines[1]["result"];
     assert!((r["target_displacement"]["reached_m"].as_f64().unwrap() - 0.006).abs() <= 0.006 * 0.02, "{r}");
 }
+
+/// A surface-mode smooth that cannot reach its noise target must not tell the agent to use smooth_mode "surface".
+#[test]
+fn surface_smooth_stall_hint_names_other_modes() {
+    let path = serde_json::json!([[-0.23, 0, 0.13], [0.23, 0, 0.13]]);
+    let ops = serde_json::json!([
+        {"op": "box", "name": "Bar", "size_m": [0.86, 0.36, 0.26], "bevel_m": 0.045, "bevel_segments": 4},
+        {"op": "voxel_remesh", "object": "Bar", "voxel_size_m": 0.006},
+        {"op": "sculpt_stroke", "object": "Bar", "brush": "draw", "path_m": path, "radius_m": 0.045,
+         "target_displacement_m": 0.012, "region": {"path_m": path, "radius_m": 0.045}, "one_sided": true},
+        {"op": "sculpt_stroke", "object": "Bar", "brush": "smooth", "smooth_mode": "surface", "path_m": path,
+         "radius_m": 0.062, "target_noise_reduction": 0.5, "region": {"path_m": path, "radius_m": 0.048}}
+    ]);
+    let out = bin().args(["run", "-e", &ops.to_string()]).output().unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    let last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    let failed = last["result"]["self_check"]["failed"].to_string();
+    assert!(failed.contains("more passes do not lower the noise"), "{last}");
+    assert!(!failed.contains("smooth_mode \\\"surface\\\""), "{failed}");
+    assert!(failed.contains("\\\"fit\\\""), "{failed}");
+}

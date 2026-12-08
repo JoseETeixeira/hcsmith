@@ -438,7 +438,7 @@ pub fn run_controlled(m: &mut SculptMesh, brush: &Brush, input: &StrokeInput, ct
                     r.res.passes -= 1;
                     r.res.dabs -= r.last_dabs;
                 }
-                r.res.note = Some("more passes do not lower the noise (the smooth now also moves the surface): use smooth_mode \"surface\", a larger radius_m with a region, or falloff \"constant\"".into());
+                r.res.note = Some(noise_stall_hint(brush).into());
                 break;
             }
             if r.res.passes >= ctl.max_repeat {
@@ -460,4 +460,16 @@ pub fn run_controlled(m: &mut SculptMesh, brush: &Brush, input: &StrokeInput, ct
         r.res.noise_after = Some(nm.rms(&r.m.pos));
     }
     r.res
+}
+
+/// The note when more smooth passes do not lower the noise. It names only the other smooth modes, never the mode
+/// that the stroke already uses.
+fn noise_stall_hint(brush: &Brush) -> &'static str {
+    if brush.smooth_surface {
+        "more passes do not lower the noise (Surface Smooth pulls the vertices back to the start shape): use smooth_mode \"fit\" or \"laplacian\""
+    } else if brush.smooth_fit {
+        "more passes do not lower the noise (the smooth now also moves the surface): use a larger radius_m with a region, falloff \"constant\", or smooth_mode \"surface\" or \"laplacian\""
+    } else {
+        "more passes do not lower the noise (the smooth now also moves the surface): use smooth_mode \"fit\" or \"surface\", a larger radius_m with a region, or falloff \"constant\""
+    }
 }
