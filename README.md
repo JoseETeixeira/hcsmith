@@ -1,5 +1,7 @@
 # hcsmith
 
+![hcsmith: headless 3D for AI agents, written in Rust. Three props that hcsmith modelled and rendered turn on pedestals.](docs/media/hero.gif)
+
 hcsmith is a headless 3D tool for AI agents, written in Rust. It never opens a window.
 An agent uses it from the command line (`hcsmith run`) or as an MCP server (`hcsmith mcp`).
 It reads and writes glTF/GLB. All parameters are in metres and degrees, with Z up.
@@ -40,6 +42,8 @@ The script copies the binary to `~/.local/share/hcsmith/hcsmith-<sha12>`. It mak
 symlink to it, and writes `~/.local/share/hcsmith/SPEC.md` (`hcsmith spec all`) and `SHA256`.
 
 ## Use
+
+![How it works: an AI agent calls hcsmith run or hcsmith mcp, the ops run, each op prints one JSON line, and the scene saves as GLB.](docs/media/how-it-works.gif)
 
 ```sh
 hcsmith spec                 # the complete agent doc (units, axes, every op, examples)
@@ -93,6 +97,8 @@ Method: for each of 15 agent job classes, a coding agent did the same task 10 ti
 headless Blender (`blender -b` with Python). The agents ran in a sandbox. A script judge examined each output
 file. Adoption rule: the hcsmith pass rate must be equal to or more than the Blender pass rate, with equal
 quality. Speed and tokens come second.
+
+![Benchmark chart: pass counts of Blender and hcsmith for the 15 job classes, totals 69/150 and 106/150, tokens, speed and memory.](docs/media/benchmark.gif)
 
 | Job class | Blender pass | hcsmith pass |
 |---|---:|---:|
