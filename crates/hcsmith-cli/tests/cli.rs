@@ -25,7 +25,8 @@ fn spec_states_units_axes_and_all_ops() {
     // 2026-12-08 R4: core 24.7k + cloth 10.6k + bake 10.1k + sculpt 6.5k + examples 2.3k = 54.2k.
     // R5: 61.3k (sculpt and bake notes with worked numbers, size line); `hcsmith spec <group>` reads less.
     // R9: tube, extend, check, boolean contact/cut history, array plane: 65.8k.
-    assert!(s.len() < 67_000, "spec is {} chars", s.len());
+    // R9 + sculpt R2 merge: manager limit total <= 72,000, core <= 30,000.
+    assert!(s.len() <= 72_000, "spec is {} chars", s.len());
     // The top of the full doc tells how to read one group.
     let top: String = s.lines().take(4).collect::<Vec<_>>().join("\n");
     assert!(top.contains("hcsmith spec core") && top.contains("hcsmith spec <group>"), "{top}");
@@ -88,9 +89,15 @@ fn spec_names_no_task_folder_path() {
     for bad in [
         "0.008", "8 mm", "0.02 m", "0.4583", "60 %", "0.6 =", "\"radius_m\":0.1}", "\"radius_m\":0.1]",
         "\"target_displacement_m\":0.02", "\"target_displacement_m\":0.008", "\"target_noise_reduction\":0.6",
-        "[0.5,0.0,0.0]", "[0.5, 0, 0]", "[0.0,-0.5,0.0]", "[0, -0.5, 0]",
+        "[0.5,0.0,0.0]", "[0.5, 0, 0]", "[0.0,-0.5,0.0]", "[0, -0.5, 0]", "[0.0,-0.5,", "[0,-0.5,",
     ] {
         assert!(!sculpt.contains(bad), "sculpt section contains task value {bad:?}");
+    }
+    // P8 freeze: the measured sculpt case must not copy the P8 scenario (a noisy region on a UV sphere, then inflate,
+    // then crease).
+    assert!(!(sculpt.contains("UV sphere") && sculpt.contains("noise")), "sculpt section has a UV sphere with noise");
+    for bad in ["0.195", "2.5 mm", "96 x 48", "0.6 m"] {
+        assert!(!sculpt.contains(bad), "sculpt section contains the old P8-like case value {bad:?}");
     }
     for must in ["target_displacement_m", "target_noise_reduction", "**region**", "self_check"] {
         let must = must.trim_matches('*');
@@ -230,4 +237,25 @@ fn sculpt_guide_example_runs() {
     }
     let r = &lines[1]["result"];
     assert!((r["target_displacement"]["reached_m"].as_f64().unwrap() - 0.006).abs() <= 0.006 * 0.02, "{r}");
+}
+
+/// A surface-mode smooth that cannot reach its noise target must not tell the agent to use smooth_mode "surface".
+#[test]
+fn surface_smooth_stall_hint_names_other_modes() {
+    let path = serde_json::json!([[-0.23, 0, 0.13], [0.23, 0, 0.13]]);
+    let ops = serde_json::json!([
+        {"op": "box", "name": "Bar", "size_m": [0.86, 0.36, 0.26], "bevel_m": 0.045, "bevel_segments": 4},
+        {"op": "voxel_remesh", "object": "Bar", "voxel_size_m": 0.006},
+        {"op": "sculpt_stroke", "object": "Bar", "brush": "draw", "path_m": path, "radius_m": 0.045,
+         "target_displacement_m": 0.012, "region": {"path_m": path, "radius_m": 0.045}, "one_sided": true},
+        {"op": "sculpt_stroke", "object": "Bar", "brush": "smooth", "smooth_mode": "surface", "path_m": path,
+         "radius_m": 0.062, "target_noise_reduction": 0.5, "region": {"path_m": path, "radius_m": 0.048}}
+    ]);
+    let out = bin().args(["run", "-e", &ops.to_string()]).output().unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    let last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    let failed = last["result"]["self_check"]["failed"].to_string();
+    assert!(failed.contains("more passes do not lower the noise"), "{last}");
+    assert!(!failed.contains("smooth_mode \\\"surface\\\""), "{failed}");
+    assert!(failed.contains("\\\"fit\\\""), "{failed}");
 }
