@@ -59,3 +59,7 @@ The crate `crates/hcsmith-sculpt` is GPL-3.0-or-later (repository licence; the B
 `one_sided`, the noise measure (RMS distance from a polynomial surface fitted to the start positions around the
 region) and `smooth_mode` "fit". These controls call the ported kernels and do not change them (numpy reference
 parity: 108 of 108 cases, max 1.7e-16 m).
+
+Parity runner: `crates/hcsmith-sculpt/tests/ref/parity.py` (Rust `examples/ref_dump` against the numpy reference
+`tests/ref/sculpt_ref.py`; meshes in `testdata/sculpt`, the tripo case from `HCSMITH_PRIVATE_TESTDATA`, else
+`~/.local/share/hcsmith/private-testdata`). 2026-12-08: 108 of 108 cases pass, max 1.7e-16 m.
