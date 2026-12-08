@@ -28,6 +28,8 @@ The crate `crates/hcsmith-sculpt` is GPL-3.0-or-later (repository licence; the B
 | editors/sculpt_paint/mesh/brushes/inflate.cc:132 | `do_inflate_brush`, `calc_faces` | `src/sculpt.rs` `do_inflate` |
 | editors/sculpt_paint/mesh/brushes/smooth.cc:34, 239 | `iteration_strengths`, `do_smooth_brush_mesh` | `src/sculpt.rs` `do_smooth` |
 | editors/sculpt_paint/mesh/sculpt_smooth.cc:38 | `neighbor_data_average_mesh_check_loose` | `src/sculpt.rs` `do_smooth` |
+| editors/sculpt_paint/mesh/brushes/surface_smooth.cc:58, 429 | `do_surface_smooth_brush_mesh`, `do_surface_smooth_brush` (Smooth deform type Surface; source: Blender main of 2026-12-08, not compared line by line with 5.2 fbe6228; defaults 0.5 / 0.5 / 4 iterations read from the 5.2 essentials Smooth brush with blender -b) | `src/sculpt.rs` `do_surface_smooth` |
+| editors/sculpt_paint/mesh/sculpt_smooth.cc:420, 442 | `surface_smooth_laplacian_step`, `surface_smooth_displace_step` | `src/sculpt.rs` `do_surface_smooth` |
 | editors/sculpt_paint/mesh/brushes/crease.cc:193 | `do_crease_or_blob_brush`, `calc_faces` | `src/sculpt.rs` `do_crease_or_blob` |
 | editors/sculpt_paint/mesh/brushes/clay_strips.cc:63-307 | `calc_local_positions`, `apply_z_axis_factors`, `apply_plane_trim_factors`, `calc_faces`, `do_clay_strips_brush`, `calc_local_matrix`, `calc_node_mask` | `src/sculpt.rs` `do_clay_strips`, `local_matrix_inv`, `do_brush_action` |
 | editors/sculpt_paint/mesh/brushes/plane.cc:100-480 | `calc_local_distances`, `scale_factors_by_height_and_depth`, `calc_translations`, `calc_faces`, `do_plane_brush`, `calc_node_mask` | `src/sculpt.rs` `do_plane` |
@@ -50,3 +52,10 @@ The crate `crates/hcsmith-sculpt` is GPL-3.0-or-later (repository licence; the B
 | OpenSubdiv far/topologyRefinerFactory.cpp:230-310 | `prepareComponentTagsAndSharpness` (edge sharpness, non-manifold vertex rule) | `src/subdiv.rs` `refine` |
 | OpenSubdiv vtr/level.cpp:1666-1712, 1880, 2016 | non-manifold edge tags (3+ faces, same direction), `orientIncidentComponents`, `testVertexNonManifoldCrease` | `src/subdiv.rs` `refine`, `test_nonmanifold_crease` |
 | OpenSubdiv sdc Catmark masks (by rule: smooth, crease, corner; TRI_SUB_CATMARK) | vertex, edge and face point masks | `src/subdiv.rs` `refine` |
+
+## Not ported (hcsmith code)
+
+`src/control.rs` is hcsmith code, not a Blender port: `target_displacement_m`, `target_noise_reduction`, `region`,
+`one_sided`, the noise measure (RMS distance from a polynomial surface fitted to the start positions around the
+region) and `smooth_mode` "fit". These controls call the ported kernels and do not change them (numpy reference
+parity: 108 of 108 cases, max 1.7e-16 m).

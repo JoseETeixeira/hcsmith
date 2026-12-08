@@ -47,6 +47,8 @@ pub struct StrokeCache {
     pub orig_pos: Vec<DVec3>,
     pub orig_nor: Vec<DVec3>,
     pub lock: [bool; 3],
+    /// `surface_smooth_laplacian_disp` (all vertices, zero at the stroke start).
+    pub surface_disp: Vec<DVec3>,
 }
 
 pub fn symmetry_flip(v: DVec3, symm: u8) -> DVec3 {
@@ -324,6 +326,7 @@ impl<'a> Sculptor<'a> {
         match self.brush.ty {
             BrushType::Draw => self.do_draw(),
             BrushType::Inflate => self.do_inflate(),
+            BrushType::Smooth if self.brush.smooth_surface => self.do_surface_smooth(),
             BrushType::Smooth => {
                 let s = self.cache.bstrength.clamp(0.0, 1.0);
                 self.do_smooth(s);
@@ -407,6 +410,39 @@ impl<'a> Sculptor<'a> {
             for (k, &(v, f)) in factors.iter().enumerate() {
                 let t = (new_pos[k] - self.m.pos[v as usize]) * f;
                 self.apply(v, t);
+            }
+            self.m.tag_positions_changed();
+        }
+    }
+
+    /// surface_smooth.cc `do_surface_smooth_brush_mesh` with sculpt_smooth.cc `surface_smooth_laplacian_step`
+    /// and `surface_smooth_displace_step` (HC Laplacian: the shape stays). The factors come once per dab; each
+    /// step reads the positions before the step (Blender runs the nodes in parallel).
+    fn do_surface_smooth(&mut self) {
+        if self.cache.surface_disp.len() != self.m.len() {
+            self.cache.surface_disp = vec![DVec3::ZERO; self.m.len()];
+        }
+        let bs = self.cache.bstrength;
+        let factors: Vec<(u32, f64)> = self.current_factors().into_iter().map(|(v, f)| (v, (f * bs).clamp(0.0, 1.0))).collect();
+        let (alpha, beta) = (self.brush.surface_alpha, self.brush.surface_beta);
+        let mean = |nb: &[u32], src: &[DVec3], own: DVec3| -> DVec3 {
+            if nb.is_empty() {
+                return own;
+            }
+            nb.iter().map(|&x| src[x as usize]).sum::<DVec3>() / nb.len() as f64
+        };
+        for _ in 0..self.brush.surface_iterations {
+            let avg: Vec<DVec3> = factors.iter().map(|&(v, _)| mean(self.m.neighbors(v as usize), &self.m.pos, self.m.pos[v as usize])).collect();
+            for (k, &(v, f)) in factors.iter().enumerate() {
+                let vi = v as usize;
+                let p = self.m.pos[vi];
+                self.cache.surface_disp[vi] = avg[k] - (self.cache.orig_pos[vi] * alpha + p * (1.0 - alpha));
+                self.apply(v, (avg[k] - p) * f);
+            }
+            let avg_d: Vec<DVec3> = factors.iter().map(|&(v, _)| mean(self.m.neighbors(v as usize), &self.cache.surface_disp, self.cache.surface_disp[v as usize])).collect();
+            for (k, &(v, f)) in factors.iter().enumerate() {
+                let b = avg_d[k] * (1.0 - beta) + self.cache.surface_disp[v as usize] * beta;
+                self.apply(v, -b * f);
             }
             self.m.tag_positions_changed();
         }

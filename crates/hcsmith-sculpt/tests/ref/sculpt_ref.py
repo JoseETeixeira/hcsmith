@@ -276,7 +276,28 @@ class Ref:
         self.m.pos += N * (self.radius * self.bs) * f[:, None]
 
     def do_Smooth(self):
+        if self.b.get("smooth_surface"):
+            return self.surface_smooth()
         self.smooth(min(max(self.bs, 0), 1))
+
+    def surface_smooth(self):
+        # surface_smooth.cc do_surface_smooth_brush_mesh; sculpt_smooth.cc surface_smooth_laplacian_step /
+        # surface_smooth_displace_step. Factors once per dab, clamped 0..1; all neighbours (not the interior set).
+        if not hasattr(self, "sdisp"):
+            self.sdisp = np.zeros_like(self.m.pos)
+        alpha, beta = self.b["surface_alpha"], self.b["surface_beta"]
+        f = np.clip(self.common(self.m.pos, None) * self.bs, 0.0, 1.0)
+        idx = np.nonzero(f)[0]
+        for _ in range(self.b["surface_iterations"]):
+            P = self.m.pos
+            avg = np.array([P[self.m.nbrs[v]].mean(0) if self.m.nbrs[v] else P[v] for v in idx]).reshape(-1, 3)
+            self.sdisp[idx] = avg - (self.orig_pos[idx] * alpha + P[idx] * (1 - alpha))
+            P = P.copy()
+            P[idx] += (avg - P[idx]) * f[idx, None]
+            ad = np.array([self.sdisp[self.m.nbrs[v]].mean(0) if self.m.nbrs[v] else self.sdisp[v] for v in idx]).reshape(-1, 3)
+            b = ad * (1 - beta) + self.sdisp[idx] * beta
+            P[idx] -= b * f[idx, None]
+            self.m.pos = P
 
     def smooth(self, s):
         c = min(s, 1.0)

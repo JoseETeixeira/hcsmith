@@ -38,6 +38,12 @@ fn main() {
     if let Some(s) = cfg["auto_smooth"].as_f64() {
         b.auto_smooth = s;
     }
+    if let Some(mode) = cfg["smooth_mode"].as_str() {
+        b.smooth_surface = mode == "surface";
+    }
+    if let Some(v) = cfg["shape_preservation"].as_f64() {
+        b.surface_alpha = v;
+    }
     if let Some(s) = cfg["spacing_pct"].as_f64() {
         b.spacing_pct = s;
     }
@@ -85,7 +91,8 @@ fn main() {
             "area_radius_pressure": b.area_radius_pressure, "accum": b.accum(), "dir_in": b.dir_in,
             "plane_offset": b.plane_offset, "crease_pinch_factor": b.crease_pinch_factor, "tip_roundness": b.tip_roundness,
             "tip_scale_x": b.tip_scale_x, "plane_height": b.plane_height, "plane_depth": b.plane_depth, "plane_swap": b.plane_swap,
-            "layer_height": b.layer_height, "auto_smooth": b.auto_smooth, "spacing_pct": b.spacing_pct, "space_atten": b.space_atten
+            "layer_height": b.layer_height, "auto_smooth": b.auto_smooth, "spacing_pct": b.spacing_pct, "space_atten": b.space_atten,
+            "smooth_surface": b.smooth_surface, "surface_alpha": b.surface_alpha, "surface_beta": b.surface_beta, "surface_iterations": b.surface_iterations
         },
         "dabs": r.dabs.iter().map(|d| json!({"loc": [d.location.x, d.location.y, d.location.z], "pressure": d.pressure, "radius": d.radius,
             "view": [d.view_normal.x, d.view_normal.y, d.view_normal.z]})).collect::<Vec<_>>(),
