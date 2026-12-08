@@ -25,7 +25,8 @@ fn spec_states_units_axes_and_all_ops() {
     // 2026-12-08 R4: core 24.7k + cloth 10.6k + bake 10.1k + sculpt 6.5k + examples 2.3k = 54.2k.
     // R5: 61.3k (sculpt and bake notes with worked numbers, size line); `hcsmith spec <group>` reads less.
     // R9: tube, extend, check, boolean contact/cut history, array plane: 65.8k.
-    assert!(s.len() < 67_000, "spec is {} chars", s.len());
+    // R9 + sculpt R2 merge: manager limit total <= 72,000, core <= 30,000.
+    assert!(s.len() <= 72_000, "spec is {} chars", s.len());
     // The top of the full doc tells how to read one group.
     let top: String = s.lines().take(4).collect::<Vec<_>>().join("\n");
     assert!(top.contains("hcsmith spec core") && top.contains("hcsmith spec <group>"), "{top}");
@@ -74,14 +75,41 @@ fn spec_names_no_task_folder_path() {
         let end = [rest.find("\n### "), rest.find("\n## ")].into_iter().flatten().min().unwrap_or(rest.len());
         rest[..end].to_string()
     };
-    // R9: the CSG docs must not name or repeat the held-out CSG bench tasks (wheel, well).
+    // R9: the CSG docs must not name or repeat the held-out CSG bench tasks (wheel, well). The sculpt section has
+    // its own guard list below; its brush example uses "radius_m":0.09, which is not a CSG value.
+    let sculpt_head = "\n### sculpt";
+    let no_sculpt = match s.find(sculpt_head) {
+        Some(i) => {
+            let rest = &s[i + sculpt_head.len()..];
+            let end = [rest.find("\n### "), rest.find("\n## ")].into_iter().flatten().min().unwrap_or(rest.len());
+            format!("{}{}", &s[..i], &rest[end..])
+        }
+        None => s.clone(),
+    };
     for bad in ["spoke", "wheel", "well ", "shaft", "plinth", "0.44", "1.60", "\"radius_m\":0.09", "\"radius_m\":0.02", "\"outer_radius_m\":0.5", "\"inner_radius_m\":0.44", "315"] {
-        assert!(!s.contains(bad), "spec contains held-out task word or value {bad:?}");
+        assert!(!no_sculpt.contains(bad), "spec contains held-out task word or value {bad:?}");
+    }
+    // The words of the CSG tasks stay out of the whole spec.
+    for bad in ["spoke", "wheel", "well ", "shaft", "plinth"] {
+        assert!(!s.contains(bad), "spec contains held-out task word {bad:?}");
     }
     let sculpt = section("sculpt");
     assert!(sculpt.contains("Notes (sculpt)") && sculpt.contains("**sculpt_stroke**"));
     for bad in ["radius 0.5", "0.10", "0.03", "0.12", "20.0 mm", "20 mm", "\"radius_m\":0.1,", "\"radius_m\":0.03", "\"radius_m\":0.12", "\"repeat\":4"] {
         assert!(!sculpt.contains(bad), "sculpt section contains task value {bad:?}");
+    }
+    // sculpt R2: the targets and regions must not repeat the task values either (displacement, depth, noise
+    // reduction, region radii, points).
+    for bad in [
+        "0.008", "8 mm", "0.02 m", "0.4583", "60 %", "0.6 =", "\"radius_m\":0.1}", "\"radius_m\":0.1]",
+        "\"target_displacement_m\":0.02", "\"target_displacement_m\":0.008", "\"target_noise_reduction\":0.6",
+        "[0.5,0.0,0.0]", "[0.5, 0, 0]", "[0.0,-0.5,0.0]", "[0, -0.5, 0]",
+    ] {
+        assert!(!sculpt.contains(bad), "sculpt section contains task value {bad:?}");
+    }
+    for must in ["target_displacement_m", "target_noise_reduction", "**region**", "self_check"] {
+        let must = must.trim_matches('*');
+        assert!(sculpt.contains(must), "sculpt section lacks {must}");
     }
     let bake = section("bake");
     assert!(bake.contains("Notes (bake)") && bake.contains("**bake**"));
@@ -196,4 +224,25 @@ fn mcp_initialize_list_call() {
     assert!((size[1].as_f64().unwrap() - 0.2).abs() < 1e-3, "{size}");
     drop(stdin);
     assert!(child.wait().unwrap().success());
+}
+
+/// sculpt R2: the sculpt guide example runs on a sphere named Rock, and each stroke reaches its target with the
+/// region kept (self_check ok).
+#[test]
+fn sculpt_guide_example_runs() {
+    let (_, s, _) = spec_of(&["sculpt"]);
+    let js = s.split("Notes (sculpt)").nth(1).unwrap().split("```json").nth(1).unwrap().split("```").next().unwrap();
+    let mut ops: Vec<serde_json::Value> = serde_json::from_str(js).unwrap();
+    ops.insert(0, serde_json::json!({"op": "sphere", "name": "Rock", "radius_m": 0.53, "segments": 128, "rings": 64}));
+    let out = bin().args(["run", "-e", &serde_json::to_string(&ops).unwrap()]).output().unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success(), "{text}");
+    let lines: Vec<serde_json::Value> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    for l in &lines[1..] {
+        let r = &l["result"];
+        assert_eq!(r["self_check"]["ok"], true, "{r}");
+        assert_eq!(r["region"]["verts_changed_outside"], 0, "{r}");
+    }
+    let r = &lines[1]["result"];
+    assert!((r["target_displacement"]["reached_m"].as_f64().unwrap() - 0.006).abs() <= 0.006 * 0.02, "{r}");
 }
