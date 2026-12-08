@@ -977,6 +977,15 @@ fn addmul_d(v: &mut V3, a: V3, f: f64) {
 
 /// `cloth_collision_impulse_vert`
 fn impulse_vert(clamp_sq: f32, impulse: V3, cloth: &mut Cloth, vi: u32) {
+    if cloth.s.mean_impulse {
+        let v = &mut cloth.verts[vi as usize];
+        if clamp_sq > 0.0 && len_sq(impulse) > clamp_sq {
+            return;
+        }
+        add_to(&mut v.impulse, impulse);
+        v.impulse_count += 1;
+        return;
+    }
     impulse_one(clamp_sq, impulse, &mut cloth.verts[vi as usize]);
 }
 
@@ -1080,7 +1089,7 @@ fn response_static(cloth: &mut Cloth, col: &Collider, pairs: &[CollPair], dt: f3
                 addmul2_d(&mut i2, vt, w2 as f64, impulse);
                 addmul2_d(&mut i3, vt, w3 as f64, impulse);
             }
-            let mut impulse = (magrel / 1.5) as f64;
+            let mut impulse = if cloth.s.full_contact_cancel { magrel as f64 } else { (magrel / 1.5) as f64 };
             addmul2_d(&mut i1, cp.normal, w1 as f64, impulse);
             addmul2_d(&mut i2, cp.normal, w2 as f64, impulse);
             addmul2_d(&mut i3, cp.normal, w3 as f64, impulse);
@@ -1091,17 +1100,47 @@ fn response_static(cloth: &mut Cloth, col: &Collider, pairs: &[CollPair], dt: f3
                 }
                 repulse = max_ff(impulse as f32, repulse);
                 impulse = (repulse / 1.5) as f64;
+                if cloth.s.repulse_scale != 1.0 {
+                    impulse *= cloth.s.repulse_scale as f64;
+                }
                 addmul_d(&mut i1, cp.normal, impulse);
                 addmul_d(&mut i2, cp.normal, impulse);
                 addmul_d(&mut i3, cp.normal, impulse);
             }
+            if cloth.s.contact_mu > 0.0 {
+                // settle contact: Coulomb friction, tangent impulse up to mu x the normal impulse
+                let vt_pre = sub(relvel, mul(cp.normal, magrel));
+                let vtl = len(vt_pre);
+                let mt = min_ff(cloth.s.contact_mu * magrel, vtl);
+                if mt > ALMOST_ZERO {
+                    let vt = mul(vt_pre, 1.0 / vtl);
+                    madd2(&mut i1, vt, w1, mt);
+                    madd2(&mut i2, vt, w2, mt);
+                    madd2(&mut i3, vt, w3, mt);
+                }
+            }
             result = true;
         } else if d > ALMOST_ZERO {
             let repulse = d / time_multiplier;
-            let impulse = repulse / 4.5;
+            let mut impulse = repulse / 4.5;
+            if cloth.s.repulse_scale != 1.0 {
+                impulse *= cloth.s.repulse_scale;
+            }
             madd2(&mut i1, cp.normal, w1, impulse);
             madd2(&mut i2, cp.normal, w2, impulse);
             madd2(&mut i3, cp.normal, w3, impulse);
+            if cloth.s.contact_mu > 0.0 {
+                // settle contact: friction in the resting (push-out) branch too
+                let vt_pre = sub(relvel, mul(cp.normal, magrel));
+                let vtl = len(vt_pre);
+                let mt = min_ff(cloth.s.contact_mu * (impulse - min_ff(magrel, 0.0)), vtl);
+                if mt > ALMOST_ZERO {
+                    let vt = mul(vt_pre, 1.0 / vtl);
+                    madd2(&mut i1, vt, w1, mt);
+                    madd2(&mut i2, vt, w2, mt);
+                    madd2(&mut i3, vt, w3, mt);
+                }
+            }
             result = true;
         }
         (result, [i1, i2, i3])
@@ -1237,9 +1276,13 @@ fn self_response_static(cloth: &mut Cloth, pairs: &[CollPair], dt: f32) -> i32 {
 /// Apply the collected impulses (shared part of the two `*_resolve` functions).
 fn apply_impulses(cloth: &mut Cloth, touched: &mut [bool]) -> i32 {
     let mut ret = 0;
+    let mean = cloth.s.mean_impulse;
     for (i, v) in cloth.verts.iter_mut().enumerate() {
         if v.impulse_count != 0 {
             touched[i] = true;
+            if mean {
+                v.impulse = mul(v.impulse, 1.0 / v.impulse_count as f32);
+            }
             add_to(&mut v.tv, v.impulse);
             add_to(&mut v.dcvel, v.impulse);
             v.impulse = ZERO3;
@@ -1648,6 +1691,32 @@ mod tests {
             }
         }
         assert!(separated > 0 && close > 0);
+    }
+
+    #[test]
+    fn impulse_merge_max_abs_and_mean() {
+        // Blender keeps the largest absolute value of each component; the settle phase takes the mean.
+        let input = crate::cloth::ClothInput {
+            positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            tris: vec![[0, 1, 2]],
+            ..Default::default()
+        };
+        for mean in [false, true] {
+            let s = crate::cloth::Settings { mean_impulse: mean, ..crate::cloth::Settings::default() };
+            let mut c = Cloth::new(&input, s).unwrap();
+            let tv0 = c.verts[0].tv;
+            impulse_vert(0.0, [1.0, 0.0, 0.5], &mut c, 0);
+            impulse_vert(0.0, [-3.0, 2.0, 0.0], &mut c, 0);
+            // a clamped impulse is not counted
+            impulse_vert(1.0, [5.0, 5.0, 5.0], &mut c, 0);
+            let mut touched = vec![false; 3];
+            assert_eq!(apply_impulses(&mut c, &mut touched), 1);
+            assert_eq!(touched, vec![true, false, false]);
+            let d = sub(c.verts[0].tv, tv0);
+            let want = if mean { [-1.0, 1.0, 0.25] } else { [-3.0, 2.0, 0.5] };
+            assert_eq!(d, want, "mean {mean}");
+            assert_eq!(c.verts[0].impulse_count, 0);
+        }
     }
 
     #[test]

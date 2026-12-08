@@ -18,7 +18,7 @@ Member: cloth. Date: 2026-12-08. Each Rust function keeps the Blender name in it
 
 Not ported from Blender (our code): crates/hcsmith-cloth/src/xpbd.rs and crates/hcsmith-cloth/src/sdf.rs are ports of our clothing studio
 game-project clothing_studio/web/app/live-worker.js. crates/hcsmith-cloth/src/op.rs is new.
-Not ported: hair springs, internal springs, pressure, collider motion (keyframed colliders; drape.py does not use them), shrink vertex group, rest_shape_key (Blender 5.2 ignores it on a Cloth modifier).
+Not ported: hair springs, internal springs, pressure, collider motion (keyframed colliders; drape.py does not use them), shrink vertex group. Blender 5.2 ignores rest_shape_key on a Cloth modifier; the `drape` op has its own pattern rest (round 4).
 
 ## Round 3 (2026-12-08): the drape.py job
 
@@ -33,3 +33,16 @@ Not ported: hair springs, internal springs, pressure, collider motion (keyframed
 | crates/hcsmith-cloth/src/npz.rs | NumPy .npy/.npz format, RFC 1951 inflate | npz read (stored + deflate, zip64 fields), npz write (stored) |
 | crates/hcsmith-cloth/src/pool.rs | (new) | persistent thread pool for the parallel loops |
 | crates/hcsmith-cloth/src/collision.rs | source/blender/blenkernel/intern/collision.cc, BLI_kdopbvh.cc (speed changes, same result) | overlap tasks split one level deeper and joined in the Blender task order (`join_reversed`); narrow-phase cache for pairs whose vertices did not move; impulses computed in parallel, merged in pair order; fast path only: separating-axis early-out (not for body pairs with a cloth point behind the body triangle), box and plane-height skip of point-triangle and edge-edge candidates, no `tx` update for vertices without an impulse |
+
+## Round 4 (2026-12-08): the fixed drape (not Blender)
+
+The `drape` op now does more than drape.py. `blender52=true` gives the old drape.py of Blender 5.2 again (bit-exact with `exact=true`).
+
+| Change | Path | Reason |
+|---|---|---|
+| Rest shape `rest`: `pattern` (default) = the edited pattern (UV metres, as Blender `(u, 0, v)` f32), `arranged` = the 3D arrangement | crates/hcsmith-cloth/src/drape.rs | drape.py sets `rest_shape_key`, but Blender 5.2 ignores it. A probe (base mesh = pattern, key = arrangement) also gives the arranged rest. |
+| Settle phase (`settle`, `max_frames`, `settle_tuning`): from frame 32, mean impulse per vertex, Coulomb friction 0.5 also at resting contacts, push-out x 0.5, air damping 2 to 40 over 8 frames; it runs until the drape.py settle rule holds | crates/hcsmith-cloth/src/cloth.rs, collision.rs, drape.rs | The Blender object collision response gives a resting contact a push-out velocity in each step with no friction. The per-vertex merge keeps the largest absolute value of each component (`impulse_one`), which gives a tangent push. Then the sleeves slide on the T-pose arms and the cloth does not settle, also after 120 or 240 frames. |
+| Joint finish (`finish`): the 240 drape.py iterations without the last push, then rounds of 8 projection iterations and one clearance push until the largest push is below 0.2 mm (at most `finish_rounds`) | crates/hcsmith-cloth/src/drape.rs | The drape.py finish ends on a push that undoes the projection. |
+
+Settings fields (not Blender): `mean_impulse`, `contact_mu`, `repulse_scale`, `full_contact_cancel`; `Cloth::velocity_scale`. Their defaults give the Blender result.
+

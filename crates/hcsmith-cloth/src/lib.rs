@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 //! hcsmith-cloth: cloth simulation for hcsmith.
 //!
 //! - `solver: "implicit"`: a port of the Blender cloth modifier solver (Blender 5.2, commit fbe6228,
