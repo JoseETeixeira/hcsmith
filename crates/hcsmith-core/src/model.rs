@@ -178,6 +178,60 @@ pub fn cylinder_solid(r1: f64, r2: f64, depth: f64, segments: usize, axis: &str,
     Ok(s)
 }
 
+/// Tube (ring, annulus, hollow cylinder) along an axis: outer and inner radius, length `depth`,
+/// centred on `center`. `inner = 0` gives a full cylinder. Corner 0 is at angle 0, as `cylinder_solid`.
+pub fn tube_solid(outer: f64, inner: f64, depth: f64, segments: usize, axis: &str, center: DVec3) -> Result<Solid> {
+    if outer <= 0.0 || depth <= 0.0 || inner < 0.0 {
+        return Err(Error::msg("tube: outer_radius_m and depth_m must be > 0, inner_radius_m >= 0"));
+    }
+    if inner >= outer {
+        return Err(Error::msg(format!("tube: inner_radius_m ({inner}) must be smaller than outer_radius_m ({outer})")));
+    }
+    if inner == 0.0 {
+        return cylinder_solid(outer, outer, depth, segments, axis, center);
+    }
+    let n = segments.max(3);
+    let hz = depth * 0.5;
+    // Profile rings in (r, z), in order: outer bottom, outer top, inner top, inner bottom (closed loop).
+    let prof = [(outer, -hz), (outer, hz), (inner, hz), (inner, -hz)];
+    let mut pos = Vec::with_capacity(4 * n);
+    for (r, z) in prof {
+        for i in 0..n {
+            let a = 2.0 * PI * i as f64 / n as f64;
+            pos.push(DVec3::new(r * a.cos(), r * a.sin(), z));
+        }
+    }
+    let mut tris = Vec::with_capacity(8 * n);
+    let nu = n as u32;
+    for k in 0..4u32 {
+        let k1 = (k + 1) % 4;
+        for i in 0..nu {
+            let j = (i + 1) % nu;
+            let (a, b, c, d) = (k * nu + i, k * nu + j, k1 * nu + j, k1 * nu + i);
+            tris.push([a, b, c]);
+            tris.push([a, c, d]);
+        }
+    }
+    let mut s = Solid { pos, tris };
+    s.transform(DMat4::from_translation(center) * axis_frame(axis)?);
+    Ok(s)
+}
+
+/// Cylinder (or frustum) from point `a` (radius r1) to point `b` (radius r2), any direction.
+/// Corner 0 lies in the direction of the world axis that is most perpendicular to a-b.
+pub fn cylinder_between(r1: f64, r2: f64, a: DVec3, b: DVec3, segments: usize) -> Result<Solid> {
+    let d = b - a;
+    let len = d.length();
+    if len < 1e-9 {
+        return Err(Error::msg("cylinder: from_m and to_m must be different points"));
+    }
+    let mut s = cylinder_solid(r1, r2, len, segments, "Z", DVec3::ZERO)?;
+    let dir = d / len;
+    let rot = glam::DQuat::from_rotation_arc(DVec3::Z, dir);
+    s.transform(DMat4::from_translation((a + b) * 0.5) * DMat4::from_quat(rot));
+    Ok(s)
+}
+
 /// UV sphere (poles on Z).
 pub fn sphere_solid(r: f64, segments: usize, rings: usize, center: DVec3) -> Solid {
     let n = segments.max(3);

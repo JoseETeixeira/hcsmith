@@ -137,11 +137,13 @@ pub struct Ctx {
     pub base: PathBuf,
     pub warnings: Vec<String>,
     pub blender: String,
+    /// Cut history for each object (boolean difference), to find a later union that fills a cut.
+    pub cuts: std::collections::HashMap<String, crate::csgtools::CutHistory>,
 }
 
 impl Ctx {
     pub fn new(base: &Path) -> Ctx {
-        Ctx { scene: Scene::new(), base: base.to_path_buf(), warnings: vec![], blender: std::env::var("HCSMITH_BLENDER").unwrap_or_else(|_| "blender".into()) }
+        Ctx { scene: Scene::new(), base: base.to_path_buf(), warnings: vec![], blender: std::env::var("HCSMITH_BLENDER").unwrap_or_else(|_| "blender".into()), cuts: Default::default() }
     }
     pub fn path(&self, p: &str) -> PathBuf {
         let pb = PathBuf::from(p);
@@ -318,6 +320,9 @@ pub fn object_summary(scene: &Scene, node: usize, full_check: bool) -> Value {
         let mut o = json!({"name": name, "tris": st.tris, "size_m": r(st.size), "bbox_min_m": r(st.bbox_min), "bbox_max_m": r(st.bbox_max),
                "watertight": st.watertight, "boundary_edges": st.boundary_edges, "nonmanifold_edges": st.nonmanifold_edges_gt2,
                "shells": st.shells, "volume_m3": round6(st.signed_volume_m3), "materials": mats});
+        if let Some(g) = st.genus {
+            o["genus"] = json!(g);
+        }
         if st.inconsistent_winding_edges > 0 {
             o["inconsistent_winding_edges"] = json!(st.inconsistent_winding_edges);
         }
@@ -402,6 +407,16 @@ pub fn run_one(reg: &Registry, ctx: &mut Ctx, i: usize, opv: &Value, ro: &RunOpt
                 }
             }
             let removed: Vec<String> = before.iter().filter(|b| !after.iter().any(|a| a.0 == b.0)).map(|b| b.0.clone()).collect();
+            // The cut history stays valid only while boolean is the only op that changes the object.
+            for r in &removed {
+                ctx.cuts.remove(r);
+            }
+            if op != "boolean" {
+                for &n in &changed {
+                    let nm = ctx.scene.node_name(n);
+                    ctx.cuts.remove(&nm);
+                }
+            }
             let summ = |n: usize| {
                 let tris = crate::inspect::object_world_tris(&ctx.scene, n).map(|t| t.1.len()).unwrap_or(0);
                 object_summary(&ctx.scene, n, tris <= ro.check_max_tris)

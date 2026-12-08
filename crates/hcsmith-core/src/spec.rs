@@ -31,6 +31,8 @@ pub const HEADER: &str = r#"# hcsmith — headless 3D tool for agents (never ope
 1. After each op, compare size_m and bbox with the spec. Fix before you continue.
 2. Before save: `inspect` (watertight, boundary_edges 0 for solids) and `render` or `contact_sheet`, then look at the PNG.
 3. Red faces in a render = back faces (flipped normals) of single-sided materials: run `fix_winding`.
+4. Parts of one solid must overlap, not only touch: put rod ends inside both parts (`cylinder` from_m/to_m) or use `extend`.
+   Before a union, run `check`: groups must be 1. Do all unions first, then all cuts. After it: shells 1, genus = holes.
 
 ## Ops
 "#;

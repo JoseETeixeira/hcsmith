@@ -8,8 +8,10 @@ Each op gives one JSON line with the result, so an agent can examine every step.
 Ops (`hcsmith ops` gives the full list):
 
 - Core: glTF I/O, `inspect` (quality report), repair (weld, holes, winding, normals), `reduce`, CSG modelling
-  (primitives, `extrude`, `revolve`, `bevel`, `array`, `boolean`), UV unwrap, `render` and contact sheets,
-  skin weight transfer.
+  (primitives with `tube`, `extrude`, `revolve`, `bevel`, `array`, `extend`, `boolean`), `check` (shells and
+  contacts between parts), UV unwrap, `render` and contact sheets, skin weight transfer.
+- CSG self-checks: `boolean` reports volume, shells and genus before and after, fixes near-tangent contact, and
+  warns when a union fills an earlier cut (`reapply_cuts`). `check` shows parts that only touch or do not reach.
 - Plugin crates (Cargo features, all on by default):
   - `cloth`: a port of the Blender Cloth solver, and `drape` for garments on a body.
   - `bake`: high-to-low normal, AO and material passes, and projection retexture.

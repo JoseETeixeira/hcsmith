@@ -6,6 +6,7 @@
 pub mod bevel;
 pub mod builtin;
 pub mod bvh;
+pub mod csgtools;
 pub mod gltf;
 pub mod holefill;
 pub mod inspect;

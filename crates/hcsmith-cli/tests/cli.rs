@@ -24,7 +24,8 @@ fn spec_states_units_axes_and_all_ops() {
     assert!(core.len() < 30_000, "core spec is {} chars", core.len());
     // 2026-12-08 R4: core 24.7k + cloth 10.6k + bake 10.1k + sculpt 6.5k + examples 2.3k = 54.2k.
     // R5: 61.3k (sculpt and bake notes with worked numbers, size line); `hcsmith spec <group>` reads less.
-    assert!(s.len() < 64_000, "spec is {} chars", s.len());
+    // R9: tube, extend, check, boolean contact/cut history, array plane: 65.8k.
+    assert!(s.len() < 67_000, "spec is {} chars", s.len());
     // The top of the full doc tells how to read one group.
     let top: String = s.lines().take(4).collect::<Vec<_>>().join("\n");
     assert!(top.contains("hcsmith spec core") && top.contains("hcsmith spec <group>"), "{top}");
@@ -73,6 +74,10 @@ fn spec_names_no_task_folder_path() {
         let end = [rest.find("\n### "), rest.find("\n## ")].into_iter().flatten().min().unwrap_or(rest.len());
         rest[..end].to_string()
     };
+    // R9: the CSG docs must not name or repeat the held-out CSG bench tasks (wheel, well).
+    for bad in ["spoke", "wheel", "well ", "shaft", "plinth", "0.44", "1.60", "\"radius_m\":0.09", "\"radius_m\":0.02", "\"outer_radius_m\":0.5", "\"inner_radius_m\":0.44", "315"] {
+        assert!(!s.contains(bad), "spec contains held-out task word or value {bad:?}");
+    }
     let sculpt = section("sculpt");
     assert!(sculpt.contains("Notes (sculpt)") && sculpt.contains("**sculpt_stroke**"));
     for bad in ["radius 0.5", "0.10", "0.03", "0.12", "20.0 mm", "20 mm", "\"radius_m\":0.1,", "\"radius_m\":0.03", "\"radius_m\":0.12", "\"repeat\":4"] {

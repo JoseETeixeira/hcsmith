@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 const OBJ_DOC: &str = "object name, glob with * or ? , or \"*\" for all objects";
 
-fn op(name: &'static str, group: &'static str, doc: &'static str, params: Vec<crate::ops::Param>, f: impl Fn(&mut Ctx, &Args) -> Result<Value> + Send + Sync + 'static) -> OpSpec {
+pub(crate) fn op(name: &'static str, group: &'static str, doc: &'static str, params: Vec<crate::ops::Param>, f: impl Fn(&mut Ctx, &Args) -> Result<Value> + Send + Sync + 'static) -> OpSpec {
     OpSpec { name, group, doc, params, run: Arc::new(f) }
 }
 
@@ -391,6 +391,7 @@ garment, rename.",
 
     // ---------------------------------------------------------------- repair
     let weld_p = || opt("weld_m", PType::Num, json!(1e-5), "distance under which vertices count as one point (metres)");
+    crate::csgtools::register_check(reg);
     reg.add(op(
         "weld",
         "repair",
@@ -654,13 +655,15 @@ garment, rename.",
     reg.add(op(
         "cylinder",
         "model",
-        "Add a cylinder, cone, frustum or prism along an axis. depth_m is the length along the axis, centred on center_m. top_radius_m: null = same as radius_m, 0 = cone. segments=6 makes a hexagonal prism. The first corner is at angle 0: +X for axis Z or Y, +Y for axis X; corners go counter-clockwise seen from the + end of the axis.",
+        "Add a cylinder, cone, frustum or prism along an axis. depth_m is the length along the axis, centred on center_m. top_radius_m: null = same as radius_m, 0 = cone. segments=6 makes a hexagonal prism. The first corner is at angle 0: +X for axis Z or Y, +Y for axis X; corners go counter-clockwise seen from the + end of the axis. Any direction: from_m + to_m (end face centres) instead of depth_m, center_m, axis; for a rod or strut, put both ends inside the parts it joins.",
         vec![
             req("name", PType::Str, "new object name"),
             req("radius_m", PType::Num, "radius at the - end of the axis (circumradius for prisms), metres"),
-            req("depth_m", PType::Num, "length along the axis, metres"),
+            opt("depth_m", PType::Num, Value::Null, "length along the axis, metres (or from_m + to_m)"),
             opt("center_m", PType::Vec3, json!([0, 0, 0]), "[x,y,z] centre of the axis segment"),
             choice("axis", Some("Z"), &["X", "Y", "Z"], "axis direction"),
+            opt("from_m", PType::Vec3, Value::Null, "[x,y,z] centre of the end with radius_m"),
+            opt("to_m", PType::Vec3, Value::Null, "[x,y,z] centre of the other end"),
             opt("top_radius_m", PType::Num, Value::Null, "radius at the + end (null = radius_m, 0 = cone)"),
             opt("segments", PType::Int, json!(32), "sides around the axis"),
             opt("material", PType::Str, Value::Null, "material name"),
@@ -669,10 +672,26 @@ garment, rename.",
         |ctx, a| {
             let r = a.num("radius_m");
             let r2 = a.opt_num("top_radius_m").unwrap_or(r);
-            if r <= 0.0 || a.num("depth_m") <= 0.0 {
-                return Err(Error::msg("op 'cylinder': radius_m and depth_m must be > 0"));
-            }
-            let s = model::cylinder_solid(r, r2, a.num("depth_m"), a.int("segments").max(3) as usize, &a.str("axis"), a.vec3("center_m"))?;
+            let seg = a.int("segments").max(3) as usize;
+            let s = match (a.opt_vec3("from_m"), a.opt_vec3("to_m")) {
+                (Some(f), Some(t)) => {
+                    if a.given("depth_m") || a.given("center_m") || a.given("axis") {
+                        return Err(Error::msg("op 'cylinder': give from_m + to_m, or depth_m + center_m + axis, not both"));
+                    }
+                    if r <= 0.0 {
+                        return Err(Error::msg("op 'cylinder': radius_m must be > 0"));
+                    }
+                    model::cylinder_between(r, r2, f, t, seg)?
+                }
+                (None, None) => {
+                    let d = a.opt_num("depth_m").ok_or_else(|| Error::msg("op 'cylinder': give depth_m (with center_m and axis), or from_m and to_m"))?;
+                    if r <= 0.0 || d <= 0.0 {
+                        return Err(Error::msg("op 'cylinder': radius_m and depth_m must be > 0"));
+                    }
+                    model::cylinder_solid(r, r2, d, seg, &a.str("axis"), a.vec3("center_m"))?
+                }
+                _ => return Err(Error::msg("op 'cylinder': from_m and to_m go together (give both)")),
+            };
             add_solid(ctx, a, s)
         },
     ));
@@ -703,6 +722,26 @@ garment, rename.",
         ],
         |ctx, a| {
             let s = model::torus_solid(a.num("major_radius_m"), a.num("minor_radius_m"), a.int("major_segments").max(3) as usize, a.int("minor_segments").max(3) as usize, &a.str("axis"), a.vec3("center_m"))?;
+            add_solid(ctx, a, s)
+        },
+    ));
+    reg.add(op(
+        "tube",
+        "model",
+        "Add a tube (ring, band, washer, pipe): a cylinder with a round hole, rectangular cross-section. depth_m = length along axis (axis goes through the hole; X = ring in the YZ plane). A torus has a round cross-section: use tube for rings and bands.",
+        vec![
+            req("name", PType::Str, "new object name"),
+            req("outer_radius_m", PType::Num, "outer radius, metres"),
+            req("inner_radius_m", PType::Num, "hole radius, metres"),
+            req("depth_m", PType::Num, "length along the axis, metres"),
+            opt("center_m", PType::Vec3, json!([0, 0, 0]), "[x,y,z] centre"),
+            choice("axis", Some("Z"), &["X", "Y", "Z"], "axis through the hole"),
+            opt("segments", PType::Int, json!(32), "sides around the axis"),
+            opt("material", PType::Str, Value::Null, "material name"),
+            smooth_p(),
+        ],
+        |ctx, a| {
+            let s = model::tube_solid(a.num("outer_radius_m"), a.num("inner_radius_m"), a.num("depth_m"), a.int("segments").max(3) as usize, &a.str("axis"), a.vec3("center_m"))?;
             add_solid(ctx, a, s)
         },
     ));
@@ -758,12 +797,16 @@ garment, rename.",
     reg.add(op(
         "boolean",
         "model",
-        "CSG boolean on closed solids (robust, exact-arithmetic style, boolmesh). The target keeps its name; cutters are deleted unless keep_cutters=true. Faces keep their material (cut faces get the cutter's material) and UV0 when both sides have UV0.",
+        "CSG boolean on closed solids (boolmesh). The target keeps its name; cutters are deleted unless keep_cutters=true. Faces keep their material (cut faces get the cutter's) and UV0. Parts that only touch (a vertex nearer than contact_tol_m to the other surface, a cut flush with a face) give holes: contact=fix moves those vertices overlap_m into the target (union) or out of it (difference). result: volume_m3, shells, genus (through holes) before and after. A union that fills an earlier cut of the target gets a warning; reapply_cuts=true cuts again. Best order: unions first, cuts last.",
         vec![
             req("target", PType::Str, "object that receives the result"),
             req("cutters", PType::StrList, "object name or list of names"),
             choice("mode", Some("difference"), &["difference", "union", "intersect"], "difference = target minus cutters"),
             opt("keep_cutters", PType::Bool, json!(false), "keep the cutter objects (materials stay in both cases)"),
+            choice("contact", Some("fix"), &["fix", "warn", "off"], "fix = move touching vertices, warn = report only, off"),
+            opt("contact_tol_m", PType::Num, json!(0.0001), "touch distance, metres"),
+            opt("overlap_m", PType::Num, json!(0.001), "contact fix depth, metres"),
+            opt("reapply_cuts", PType::Bool, json!(false), "union: cut the earlier cuts of the target again"),
             smooth_p(),
         ],
         |ctx, a| {
@@ -781,12 +824,65 @@ garment, rename.",
             if ctx.scene.node_skin(t).is_some() {
                 return Err(Error::msg("op 'boolean': the target is skinned; booleans on skinned meshes are not supported"));
             }
+            let tname = ctx.scene.node_name(t);
+            let before = object_summary(&ctx.scene, t, true);
             let winv = ctx.scene.world_matrices()[t].inverse();
             let (mut acc, mut uv_all) = csg_of(&ctx.scene, t, winv)?;
+            let contact = a.str("contact");
+            let (tol, ov) = (a.num("contact_tol_m").max(0.0), a.num("overlap_m").max(1e-9));
+            let mut contact_rep = Vec::new();
+            let history = ctx.cuts.get(&tname).cloned().unwrap_or_default();
+            let mut filled = Vec::new();
+            let mut new_cuts = Vec::new();
             for &c in &cutters {
-                let (cm, uv) = csg_of(&ctx.scene, c, winv)?;
+                let cname = ctx.scene.node_name(c);
+                let (mut cm, uv) = csg_of(&ctx.scene, c, winv)?;
                 uv_all &= uv;
-                acc = model::csg(&acc, &cm, mode).map_err(|e| Error::msg(format!("{e} (cutter '{}')", ctx.scene.node_name(c))))?;
+                if contact != "off" && mode != BoolOp::Intersect && tol > 0.0 {
+                    let tb = crate::csgtools::csg_bvh(&acc);
+                    let into = mode == BoolOp::Union;
+                    let (n1, m1) = if contact == "fix" { crate::csgtools::nudge_near_surface(&mut cm, &tb, tol, ov, into) } else { (crate::csgtools::count_near_surface(&cm, &tb, tol), 0.0) };
+                    let (mut n2, mut m2) = (0, 0.0);
+                    if into {
+                        let cb = crate::csgtools::csg_bvh(&cm);
+                        (n2, m2) = if contact == "fix" { crate::csgtools::nudge_near_surface(&mut acc, &cb, tol, ov, true) } else { (crate::csgtools::count_near_surface(&acc, &cb, tol), 0.0) };
+                    }
+                    if n1 + n2 > 0 {
+                        contact_rep.push(json!({"cutter": cname, "cutter_vertices": n1, "target_vertices": n2, "fixed": contact == "fix", "largest_move_m": crate::ops::round6(m1.max(m2))}));
+                        if contact == "fix" {
+                            ctx.warn(format!("boolean: near-tangent contact with '{cname}': {} vertices moved by up to {:.6} m so that the parts overlap by overlap_m", n1 + n2, m1.max(m2)));
+                        } else {
+                            ctx.warn(format!("boolean: near-tangent contact with '{cname}' ({} vertices nearer than contact_tol_m): the result can be not watertight. Use contact=\"fix\" or overlap the parts", n1 + n2));
+                        }
+                    }
+                }
+                if mode == BoolOp::Union {
+                    for (cut_name, cut) in &history.cuts {
+                        if let Ok(x) = model::csg(&cm, cut, BoolOp::Intersect) {
+                            let v = crate::csgtools::csg_volume(&x);
+                            if v > 1e-9 {
+                                filled.push((cname.clone(), cut_name.clone(), v));
+                            }
+                        }
+                    }
+                }
+                if mode == BoolOp::Difference {
+                    new_cuts.push((cname.clone(), cm.clone()));
+                }
+                acc = model::csg(&acc, &cm, mode).map_err(|e| Error::msg(format!("{e} (cutter '{cname}')")))?;
+            }
+            let reapply = a.bool("reapply_cuts") && mode == BoolOp::Union && !filled.is_empty();
+            if reapply {
+                for (cut_name, cut) in &history.cuts {
+                    acc = model::csg(&acc, cut, BoolOp::Difference).map_err(|e| Error::msg(format!("{e} (cut again: '{cut_name}')")))?;
+                }
+            }
+            for (cn, cut, v) in &filled {
+                if reapply {
+                    ctx.warn(format!("boolean: the union with '{cn}' filled {v:.6} m3 of the earlier cut '{cut}'; the cut was made again (reapply_cuts)"));
+                } else {
+                    ctx.warn(format!("boolean: the union with '{cn}' fills {v:.6} m3 of the earlier cut '{cut}' of '{tname}'. Set reapply_cuts=true to cut it again after the union, or do all unions first and the cuts last"));
+                }
             }
             let tmat = ctx.scene.read_mesh(ctx.scene.node_mesh(t).unwrap())?.iter().find_map(|p| p.material).map(|m| m as f64).unwrap_or(-1.0);
             for c in acc.corner.iter_mut() {
@@ -800,12 +896,33 @@ garment, rename.",
             if !a.bool("keep_cutters") {
                 ctx.scene.remove_nodes(&cutters)?;
             }
+            if !new_cuts.is_empty() {
+                ctx.cuts.entry(tname.clone()).or_default().cuts.extend(new_cuts);
+            }
             if acc.tris.is_empty() {
                 ctx.warn("the boolean result is empty (no faces)");
             }
-            Ok(Value::Null)
+            let t2 = ctx.scene.find_object(&tname)?;
+            let after = object_summary(&ctx.scene, t2, true);
+            if after["watertight"] == json!(false) {
+                ctx.warn(format!("boolean: the result '{tname}' is not watertight ({} boundary, {} non-manifold edges). Parts that only touch cause this: make them overlap (extend, or contact=\"fix\" with a larger contact_tol_m)", after["boundary_edges"], after["nonmanifold_edges"]));
+            }
+            let pick = |o: &Value, k: &str| o.get(k).cloned().unwrap_or(Value::Null);
+            let mut res = json!({
+                "volume_m3": [pick(&before, "volume_m3"), pick(&after, "volume_m3")],
+                "shells": [pick(&before, "shells"), pick(&after, "shells")],
+                "genus": [pick(&before, "genus"), pick(&after, "genus")],
+            });
+            if !contact_rep.is_empty() {
+                res["contacts"] = json!(contact_rep);
+            }
+            if !filled.is_empty() {
+                res["filled_cuts"] = json!(filled.iter().map(|(c, k, v)| json!({"cutter": c, "cut": k, "volume_m3": crate::ops::round6(*v)})).collect::<Vec<_>>());
+            }
+            Ok(res)
         },
     ));
+    crate::csgtools::register_extend(reg);
     let tf_params = || {
         vec![
             opt("move_m", PType::Vec3, json!([0, 0, 0]), "[x,y,z] translation, metres"),
@@ -917,16 +1034,18 @@ garment, rename.",
     reg.add(op(
         "array",
         "model",
-        "Repeat an object: linear (each copy moves offset_m more) or radial (each copy turns step_deg more about axis through center_m). join=true merges all copies into the object; false makes objects <object>_1, _2, ...",
+        "Repeat an object: linear (each copy moves offset_m more) or radial (each copy turns step_deg more, counter-clockwise seen from the + end of the axis, about the axis through center_m; give plane or axis). Radial result: radius_m = [nearest, farthest] distance of the part from the axis (where the copies start and end). join=true merges the copies into the object (closed solids: boolean union); false makes <object>_1, _2, ...",
         vec![
             req("object", PType::Str, "object to repeat (it is copy 0)"),
             req("count", PType::Int, "total number of instances, including the original"),
             choice("mode", Some("linear"), &["linear", "radial"], "array type"),
             opt("offset_m", PType::Vec3, json!([1, 0, 0]), "linear: [x,y,z] step between copies, metres"),
             opt("step_deg", PType::Num, Value::Null, "radial: angle between copies in degrees (default 360 / count)"),
+            Param { name: "plane", ty: PType::Str, default: Some(Value::Null), choices: &["XY", "XZ", "YZ"], doc: "radial: plane of the circle (YZ = about X)" },
             choice("axis", Some("Z"), &["X", "Y", "Z"], "radial: rotation axis"),
             opt("center_m", PType::Vec3, json!([0, 0, 0]), "radial: a point on the rotation axis"),
             opt("join", PType::Bool, json!(true), "merge the copies into the object"),
+            opt("union", PType::Bool, json!(true), "join: unite closed copies (false: only add the triangles)"),
         ],
         |ctx, a| {
             let n = ctx.scene.find_object(&a.str("object"))?;
@@ -934,16 +1053,31 @@ garment, rename.",
             if count < 1 {
                 return Err(Error::msg("op 'array': count must be >= 1"));
             }
+            let radial = a.str("mode") == "radial";
+            let axis_name = match a.opt_str("plane") {
+                Some(pl) => {
+                    let ax = match pl.as_str() {
+                        "XY" => "Z",
+                        "XZ" => "Y",
+                        _ => "X",
+                    };
+                    if a.given("axis") && a.str("axis") != ax {
+                        return Err(Error::msg(format!("op 'array': plane {pl} turns about {ax}, but axis is {}. Give one of them", a.str("axis"))));
+                    }
+                    ax.to_string()
+                }
+                None => a.str("axis"),
+            };
+            let ax = model::axis_vec(&axis_name)?;
+            let c = a.vec3("center_m");
+            let step = a.opt_num("step_deg").unwrap_or(360.0 / count as f64);
             let g = axes::zup_to_gltf_matrix();
             let base = prims_in_space(&ctx.scene, n, None)?;
             let mut copies = Vec::new();
             for k in 1..count {
-                let t = if a.str("mode") == "linear" {
+                let t = if !radial {
                     DMat4::from_translation(a.vec3("offset_m") * k as f64)
                 } else {
-                    let step = a.opt_num("step_deg").unwrap_or(360.0 / count as f64);
-                    let ax = model::axis_vec(&a.str("axis"))?;
-                    let c = a.vec3("center_m");
                     DMat4::from_translation(c) * DMat4::from_axis_angle(ax, (step * k as f64).to_radians()) * DMat4::from_translation(-c)
                 };
                 let mut prims = base.clone();
@@ -951,6 +1085,73 @@ garment, rename.",
                     p.transform(g * t * g.inverse());
                 }
                 copies.push(prims);
+            }
+            let mut res = Value::Null;
+            if radial {
+                let (pos, _) = crate::inspect::object_world_tris(&ctx.scene, n)?;
+                let (mut rmin, mut rmax, mut amin, mut amax) = (f64::INFINITY, 0.0f64, f64::INFINITY, f64::NEG_INFINITY);
+                for p in &pos {
+                    let v = *p - c;
+                    let along = v.dot(ax);
+                    let r = (v - ax * along).length();
+                    rmin = rmin.min(r);
+                    rmax = rmax.max(r);
+                    amin = amin.min(along);
+                    amax = amax.max(along);
+                }
+                if pos.is_empty() {
+                    (rmin, amin, amax) = (0.0, 0.0, 0.0);
+                }
+                let r4 = crate::ops::round4;
+                res = json!({"axis": axis_name, "center_m": [r4(c.x), r4(c.y), r4(c.z)], "step_deg": crate::ops::round6(step), "copies": count,
+                             "radius_m": [r4(rmin), r4(rmax)], "along_axis_m": [r4(amin), r4(amax)]});
+                let span = amax - amin;
+                if span > rmax - rmin && span > rmax {
+                    ctx.warn(format!(
+                        "array: '{}' is longer along the rotation axis {axis_name} ({:.4} m) than its distance from the axis ({:.4} m), so the copies stay parallel to {axis_name}. For copies that point away from the axis (struts, fins), make the part in the plane of the circle, for example cylinder from_m/to_m",
+                        ctx.scene.node_name(n), span, rmax
+                    ));
+                }
+            }
+            let closed = object_summary(&ctx.scene, n, true)["watertight"] == json!(true);
+            if a.bool("join") && a.bool("union") && closed && count > 1 {
+                let winv = ctx.scene.world_matrices()[n].inverse();
+                let (mut acc, mut uv_all) = csg_of(&ctx.scene, n, winv)?;
+                let mut ok = true;
+                for k in 1..count {
+                    let t = if !radial {
+                        DMat4::from_translation(a.vec3("offset_m") * k as f64)
+                    } else {
+                        DMat4::from_translation(c) * DMat4::from_axis_angle(ax, (step * k as f64).to_radians()) * DMat4::from_translation(-c)
+                    };
+                    let (cm, uv) = csg_of(&ctx.scene, n, winv * g * t * g.inverse())?;
+                    uv_all &= uv;
+                    match model::csg(&acc, &cm, BoolOp::Union) {
+                        Ok(x) => acc = x,
+                        Err(_) => {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+                if ok {
+                    let tmat = ctx.scene.read_mesh(ctx.scene.node_mesh(n).unwrap())?.iter().find_map(|p| p.material).map(|m| m as f64).unwrap_or(-1.0);
+                    for cv in acc.corner.iter_mut() {
+                        if cv.mat < -0.5 {
+                            cv.mat = tmat;
+                        }
+                    }
+                    let prims = prims_from_csg(&acc, uv_all, 30.0, 0);
+                    let m = ctx.scene.make_mesh_unique(n)?;
+                    ctx.scene.write_mesh(m, &prims)?;
+                    if let Value::Object(o) = &mut res {
+                        o.insert("united".into(), json!(true));
+                    } else {
+                        res = json!({"united": true});
+                    }
+                    return Ok(res);
+                }
+                ctx.warn("array: the union of the copies failed; the copies are only put together (they can overlap)");
             }
             if a.bool("join") {
                 let winv = ctx.scene.world_matrices()[n].inverse();
@@ -972,7 +1173,7 @@ garment, rename.",
                     ctx.scene.add_object(&name, c)?;
                 }
             }
-            Ok(Value::Null)
+            Ok(res)
         },
     ));
     reg.add(op(

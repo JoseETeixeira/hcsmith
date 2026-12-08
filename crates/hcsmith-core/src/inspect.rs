@@ -31,6 +31,8 @@ pub struct MeshStats {
     pub duplicate_faces: usize,
     pub inconsistent_winding_edges: usize,
     pub shells: usize,
+    /// Total genus (number of through holes) of a watertight mesh: shells - (V - E + F) / 2. None when not watertight.
+    pub genus: Option<i64>,
     pub self_intersect_pairs: Option<usize>,
     pub signed_volume_m3: f64,
     pub surface_area_m2: f64,
@@ -104,6 +106,10 @@ pub fn analyze_tris(pos: &[DVec3], tris: &[[u32; 3]], weld: f64, self_intersecti
     s.surface_area_m2 = area;
     s.shells = shells(&faces, nw).1;
     s.watertight = s.boundary_edges == 0 && s.nonmanifold_edges_gt2 == 0 && !faces.is_empty();
+    if s.watertight {
+        let chi = s.verts_welded as i64 - em.len() as i64 + faces.len() as i64;
+        s.genus = Some(s.shells as i64 - chi / 2);
+    }
     let mut lo = DVec3::splat(f64::INFINITY);
     let mut hi = DVec3::splat(f64::NEG_INFINITY);
     for (i, u) in used.iter().enumerate() {
