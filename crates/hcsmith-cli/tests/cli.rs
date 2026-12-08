@@ -283,3 +283,124 @@ fn sculpt_region_chord_under_surface_warns_and_fails_target() {
     assert!(2 * outside > n, "{last}");
     assert!(last.to_string().contains("cuts off the stroke"), "{last}");
 }
+
+/// UV sphere as a binary glTF (Y-up) with the seam split like an exporter writes it: the seam column is computed
+/// at 2 pi, so its copies differ from the first column by tiny values (sin(2 pi) is not 0). Poles are one vertex.
+/// `amp`: deterministic radial noise (the same on both copies of a seam vertex).
+fn seam_sphere_glb(path: &std::path::Path, r: f32, rings: usize, segs: usize, amp: f64) {
+    let mut pos: Vec<[f32; 3]> = vec![[0.0, r, 0.0]];
+    let mut uv: Vec<[f32; 2]> = vec![[0.5, 0.0]];
+    for i in 1..rings {
+        let th = std::f64::consts::PI * i as f64 / rings as f64;
+        for j in 0..=segs {
+            let ph = 2.0 * std::f64::consts::PI * j as f64 / segs as f64;
+            let k = (j % segs) as f64;
+            let rr = r as f64 + amp * (12.9898 * i as f64 + 78.233 * k).sin() * (4.1 * i as f64 * k + 1.3).cos();
+            let (x, z) = (rr * th.sin() * ph.cos(), rr * th.sin() * ph.sin());
+            pos.push([x as f32, (rr * th.cos()) as f32, -z as f32]);
+            uv.push([j as f32 / segs as f32, i as f32 / rings as f32]);
+        }
+    }
+    pos.push([0.0, -r, 0.0]);
+    uv.push([0.5, 1.0]);
+    let w = (segs + 1) as u32;
+    let ring = |i: usize, j: usize| 1 + (i as u32 - 1) * w + j as u32;
+    let bottom = pos.len() as u32 - 1;
+    let mut idx: Vec<u32> = Vec::new();
+    for j in 0..segs {
+        idx.extend([0, ring(1, j), ring(1, j + 1)]);
+        idx.extend([bottom, ring(rings - 1, j + 1), ring(rings - 1, j)]);
+    }
+    for i in 1..rings - 1 {
+        for j in 0..segs {
+            let (a, b, c, d) = (ring(i, j), ring(i, j + 1), ring(i + 1, j), ring(i + 1, j + 1));
+            idx.extend([a, c, b, b, c, d]);
+        }
+    }
+    let mut bin: Vec<u8> = Vec::new();
+    for p in &pos {
+        for c in p {
+            bin.extend(c.to_le_bytes());
+        }
+    }
+    let uv_off = bin.len();
+    for t in &uv {
+        for c in t {
+            bin.extend(c.to_le_bytes());
+        }
+    }
+    let idx_off = bin.len();
+    for i in &idx {
+        bin.extend(i.to_le_bytes());
+    }
+    let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+    for p in &pos {
+        for k in 0..3 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    let json = serde_json::json!({
+        "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0, "name": "Ball"}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "indices": 2}]}],
+        "buffers": [{"byteLength": bin.len()}],
+        "bufferViews": [
+            {"buffer": 0, "byteOffset": 0, "byteLength": uv_off},
+            {"buffer": 0, "byteOffset": uv_off, "byteLength": idx_off - uv_off},
+            {"buffer": 0, "byteOffset": idx_off, "byteLength": bin.len() - idx_off}],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": pos.len(), "type": "VEC3", "min": lo, "max": hi},
+            {"bufferView": 1, "componentType": 5126, "count": uv.len(), "type": "VEC2"},
+            {"bufferView": 2, "componentType": 5125, "count": idx.len(), "type": "SCALAR"}]
+    });
+    let mut js = serde_json::to_vec(&json).unwrap();
+    while js.len() % 4 != 0 {
+        js.push(b' ');
+    }
+    let total = 12 + 8 + js.len() + 8 + bin.len();
+    let mut out: Vec<u8> = Vec::new();
+    out.extend(b"glTF");
+    out.extend(2u32.to_le_bytes());
+    out.extend((total as u32).to_le_bytes());
+    out.extend((js.len() as u32).to_le_bytes());
+    out.extend(b"JSON");
+    out.extend(&js);
+    out.extend((bin.len() as u32).to_le_bytes());
+    out.extend(b"BIN\0");
+    out.extend(&bin);
+    std::fs::write(path, out).unwrap();
+}
+
+/// Bench finding (round 5b): on a mesh whose seam copies differ by tiny values, inspect and the sculpt self_check
+/// must count the same self-intersecting pairs, and a smooth stroke across the seam must not open the seam or make
+/// new self-intersections (the sculpt mesh welds the seam like inspect).
+#[test]
+fn sculpt_welds_seam_copies_like_inspect() {
+    let dir = std::env::temp_dir().join(format!("hcsmith-seam-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let glb = dir.join("seam_ball.glb");
+    seam_sphere_glb(&glb, 0.4, 48, 96, 0.003);
+    // the seam column is on +X (ph = 0 and 2 pi); smooth the noise on it. Before the fix, the sculpt mesh kept the
+    // two copies apart: the self_check counted more pairs than inspect, and Surface Smooth opened the seam.
+    let ops = serde_json::json!([
+        {"op": "load", "path": glb.to_str().unwrap()},
+        {"op": "inspect", "objects": "Ball"},
+        {"op": "sculpt_stroke", "object": "Ball", "brush": "smooth", "smooth_mode": "surface", "path_m": [[0.4, 0.0, 0.0]],
+         "radius_m": 0.12, "target_noise_reduction": 0.9, "region": {"center_m": [0.4, 0.0, 0.0], "radius_m": 0.09}},
+        {"op": "inspect", "objects": "Ball"}
+    ]);
+    let out = bin().args(["run", "-e", &ops.to_string()]).output().unwrap();
+    std::fs::remove_dir_all(&dir).ok();
+    let text = String::from_utf8(out.stdout).unwrap();
+    let lines: Vec<serde_json::Value> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let before = &lines[1]["result"]["objects"][0];
+    let stroke = &lines[2]["result"];
+    let after = &lines[3]["result"]["objects"][0];
+    assert_eq!(before["watertight"], true, "{before}");
+    assert_eq!(stroke["self_intersections_before"], before["self_intersect_pairs"], "{stroke}");
+    assert!(stroke["verts_moved"].as_u64().unwrap() > 0, "{stroke}");
+    assert_eq!(after["watertight"], true, "the smooth opened the seam: {after}");
+    assert_eq!(stroke["self_intersections_after"], after["self_intersect_pairs"], "{stroke}");
+    assert_eq!(after["self_intersect_pairs"], before["self_intersect_pairs"], "{after}");
+    assert!(!stroke["self_check"]["failed"].to_string().contains("self_intersections"), "{stroke}");
+}

@@ -529,7 +529,7 @@ fn voxel_remesh_op(ctx: &mut Ctx, a: &Args) -> Result<Value> {
             soup_tris.push([base + x as u32, base + y as u32, base + z as u32]);
         }
     }
-    let (map, count) = hcsmith_core::topo::weld_map(&all, 0.0);
+    let (map, count) = crate::mesh::weld_local(&all, &(hcsmith_core::builtin::local_to_zup(&ctx.scene, node) * hcsmith_core::scene::axes::zup_to_gltf_matrix()));
     let mut wpos = vec![DVec3::ZERO; count];
     for (i, &c) in map.iter().enumerate() {
         wpos[c as usize] = all[i];

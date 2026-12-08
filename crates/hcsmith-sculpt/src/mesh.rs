@@ -1,8 +1,10 @@
 //! Sculpt mesh: the welded vertex set of one object, in object local Z-up space (Blender object space).
 //!
 //! glTF splits vertices at UV seams and hard edges. Blender has one vertex there. The sculpt mesh welds
-//! the glTF vertices with an equal position (exact bits) to one sculpt vertex, so a brush moves all
-//! copies together and seams do not open. `write_back` scatters the new positions to every copy.
+//! the glTF vertices closer than the `inspect` weld distance (`DEFAULT_WELD_M`, world metres) to one sculpt
+//! vertex, so a brush moves all copies together and seams do not open. Exact bits are not enough: exporters
+//! write the copies at a seam with tiny differences (for example -0.0 and 6e-18). `write_back` scatters the new
+//! positions to every copy.
 //!
 //! Vertex normals follow `normals_calc_verts` (blenkernel/intern/mesh_normals.cc:194): the sum of the
 //! face normals weighted by the corner angle. Blender uses `safe_acos_approx`; this port uses `acos`.
@@ -183,7 +185,8 @@ impl SculptMesh {
         if all.is_empty() {
             return Err(hcsmith_core::Error::msg(format!("object '{}' has no triangle primitives", scene.node_name(node))));
         }
-        let (map, count) = hcsmith_core::topo::weld_map(&all, 0.0);
+        let to_world = hcsmith_core::builtin::local_to_zup(scene, node) * axes::zup_to_gltf_matrix();
+        let (map, count) = weld_local(&all, &to_world);
         let mut pos = vec![DVec3::ZERO; count];
         let mut mask = vec![0.0f64; count];
         for (i, &c) in map.iter().enumerate() {
@@ -212,7 +215,6 @@ impl SculptMesh {
         m.mask = mask;
         m.has_mask = has_mask;
         m.prim_maps = prim_maps;
-        let to_world = hcsmith_core::builtin::local_to_zup(scene, node) * axes::zup_to_gltf_matrix();
         Ok((m, to_world))
     }
 
@@ -283,4 +285,11 @@ pub fn calc_vert_normals(pos: &[DVec3], tris: &[[u32; 3]], vf_off: &[u32], vf: &
         out[v] = s.normalize_or_zero();
     }
     out
+}
+
+/// Weld map of object-local positions with the `inspect` weld distance (`DEFAULT_WELD_M`, world metres) over
+/// the object scale. The sculpt ops and `inspect` then see the same vertices, faces and self-intersections.
+pub fn weld_local(all: &[DVec3], to_world: &DMat4) -> (Vec<u32>, usize) {
+    let s = crate::stroke::uniform_scale(to_world).max(1e-12);
+    hcsmith_core::topo::weld_map(all, hcsmith_core::inspect::DEFAULT_WELD_M / s)
 }
