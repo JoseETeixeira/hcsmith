@@ -1,0 +1,98 @@
+# Third-party code and licences
+
+hcsmith is licensed under the GNU General Public License, version 3 or (at your option) any later version
+(SPDX: `GPL-3.0-or-later`, full text in `LICENSE`). The list below gives every source of ported code and
+every dependency, with its licence. All of these licences are compatible with GPL-3.0-or-later.
+
+Why GPL-3.0 and not GPL-2.0: the ported Blender code is GPL-2.0-or-later, and the ported Cycles code is
+Apache-2.0. Apache-2.0 code can be combined with GPL-3.0 code, but not with GPL-2.0-only code. Thus the
+combined work is GPL-3.0-or-later. Blender itself uses the same rule for its binaries.
+
+## Ported source code
+
+| Source | Licence | Where in hcsmith | Details |
+|---|---|---|---|
+| Blender 5.2.0 (commit `fbe6228`), https://www.blender.org | GPL-2.0-or-later | `crates/hcsmith-core` (BVH overlap, triangle test), `crates/hcsmith-bake`, `crates/hcsmith-cloth`, `crates/hcsmith-sculpt` | One row for each ported function in `docs/ported/core.md`, `bake.md`, `cloth.md`, `sculpt.md`. Each ported Rust function names its Blender source in its doc comment. |
+| Cycles (part of Blender 5.2.0, `intern/cycles`) | Apache-2.0 | `crates/hcsmith-bake/src/ggx.rs`, `passes.rs` | GGX energy tables (copied values, notice kept), Principled BSDF closure weights, AO integration. See `docs/ported/bake.md`. |
+| OpenVDB 13 (`tools/MeshToVolume.h`, `math/FiniteDifference.h`, `tools/VolumeToMesh.h` by behaviour), https://www.openvdb.org | Apache-2.0 (releases before 11.0: MPL-2.0) | `crates/hcsmith-sculpt/src/remesh.rs` | Mesh to level set and level set to mesh steps of the voxel remesh. See `docs/ported/sculpt.md`. |
+| OpenSubdiv (`far/topologyRefinerFactory.cpp`, `vtr/level.cpp`, Catmark masks by rule), https://graphics.pixar.com/opensubdiv | Modified Apache 2.0 (Pixar) | `crates/hcsmith-sculpt/src/subdiv.rs` | Edge sharpness and non-manifold rules of the uniform Catmull-Clark refinement. |
+| SciPy (`ndimage/src/ni_morphology.c`), https://scipy.org | BSD-3-Clause | `crates/hcsmith-bake/src/edt.rs` | Exact Euclidean distance transform with feature indices (same tie rule). |
+| Tools of a game project of the same copyright holder (projection retexture, clothing studio drape) | GPL-3.0-or-later (relicensed by the copyright holder for hcsmith) | `crates/hcsmith-bake/src/project.rs`, `edt.rs`; `crates/hcsmith-cloth/src/drape.rs`, `xpbd.rs`, `sdf.rs` | See `docs/ported/bake.md` and `docs/ported/cloth.md`. |
+| NumPy `.npy`/`.npz` file format, RFC 1951 (deflate) | format specifications | `crates/hcsmith-cloth/src/npz.rs` | New code that reads and writes the formats. No code copied. |
+
+Methods from published papers (no code copied): Liepa 2003 hole filling (`holefill.rs`), LSCM, Levy et al. 2002
+(`uvunwrap.rs`), MikkTSpace through the `bevy_mikktspace` crate (`crates/hcsmith-bake/src/tangent.rs`).
+
+## Rust crates (from `Cargo.lock`)
+
+Made with `cargo metadata --locked`. The `license` field of each crate:
+
+| Crate | Version | Licence | Repository |
+|---|---|---|---|
+| `adler2` | 2.0.1 | 0BSD OR MIT OR Apache-2.0 | https://github.com/oyvindln/adler2 |
+| `autocfg` | 1.5.1 | Apache-2.0 OR MIT | https://github.com/cuviper/autocfg |
+| `base64` | 0.22.1 | MIT OR Apache-2.0 | https://github.com/marshallpierce/rust-base64 |
+| `bevy_mikktspace` | 1.0.0 | Zlib AND (MIT OR Apache-2.0) | https://github.com/bevyengine/bevy_mikktspace |
+| `bitflags` | 2.13.2 | MIT OR Apache-2.0 | https://github.com/bitflags/bitflags |
+| `boolmesh` | 0.2.3 | MPL-2.0 | https://github.com/komietty/boolmesh |
+| `bytemuck` | 1.25.2 | Zlib OR Apache-2.0 OR MIT | https://github.com/Lokathor/bytemuck |
+| `byteorder-lite` | 0.1.0 | Unlicense OR MIT | https://github.com/image-rs/byteorder-lite |
+| `cc` | 1.13.0 | MIT OR Apache-2.0 | https://github.com/rust-lang/cc-rs |
+| `cfg-if` | 1.0.5 | MIT OR Apache-2.0 | https://github.com/rust-lang/cfg-if |
+| `crc32fast` | 1.5.6 | MIT OR Apache-2.0 | https://github.com/srijs/rust-crc32fast |
+| `crossbeam-deque` | 0.8.8 | MIT OR Apache-2.0 | https://github.com/crossbeam-rs/crossbeam |
+| `crossbeam-epoch` | 0.9.21 | MIT OR Apache-2.0 | https://github.com/crossbeam-rs/crossbeam |
+| `crossbeam-utils` | 0.8.23 | MIT OR Apache-2.0 | https://github.com/crossbeam-rs/crossbeam |
+| `either` | 1.19.0 | MIT OR Apache-2.0 | https://github.com/rayon-rs/either |
+| `equivalent` | 1.0.3 | Apache-2.0 OR MIT | https://github.com/indexmap-rs/equivalent |
+| `fdeflate` | 0.3.7 | MIT OR Apache-2.0 | https://github.com/image-rs/fdeflate |
+| `find-msvc-tools` | 0.1.17 | MIT OR Apache-2.0 | https://github.com/rust-lang/cc-rs |
+| `flate2` | 1.1.11 | MIT OR Apache-2.0 | https://github.com/rust-lang/flate2-rs |
+| `float-cmp` | 0.10.0 | MIT | https://github.com/mikedilger/float-cmp |
+| `foldhash` | 0.2.0 | Zlib | https://github.com/orlp/foldhash |
+| `glam` | 0.32.1 | MIT OR Apache-2.0 | https://github.com/bitshifter/glam-rs |
+| `hashbrown` | 0.17.2 | MIT OR Apache-2.0 | https://github.com/rust-lang/hashbrown |
+| `image` | 0.25.10 | MIT OR Apache-2.0 | https://github.com/image-rs/image |
+| `image-webp` | 0.2.5 | MIT OR Apache-2.0 | https://github.com/image-rs/image-webp |
+| `indexmap` | 2.14.2 | Apache-2.0 OR MIT | https://github.com/indexmap-rs/indexmap |
+| `itoa` | 1.0.19 | MIT OR Apache-2.0 | https://github.com/dtolnay/itoa |
+| `memchr` | 2.8.4 | Unlicense OR MIT | https://github.com/BurntSushi/memchr |
+| `meshopt` | 0.7.0 | MIT OR Apache-2.0 | https://github.com/gwihlidal/meshopt-rs |
+| `miniz_oxide` | 0.8.9 | MIT OR Zlib OR Apache-2.0 | https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide |
+| `miniz_oxide` | 0.9.1 | MIT OR Zlib OR Apache-2.0 | https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide |
+| `moxcms` | 0.8.1 | BSD-3-Clause OR Apache-2.0 | https://github.com/awxkee/moxcms.git |
+| `num-traits` | 0.2.19 | MIT OR Apache-2.0 | https://github.com/rust-num/num-traits |
+| `png` | 0.18.1 | MIT OR Apache-2.0 | https://github.com/image-rs/image-png |
+| `proc-macro2` | 1.0.107 | MIT OR Apache-2.0 | https://github.com/dtolnay/proc-macro2 |
+| `pxfm` | 0.1.30 | BSD-3-Clause OR Apache-2.0 | https://github.com/awxkee/pxfm |
+| `quick-error` | 2.0.1 | MIT/Apache-2.0 | http://github.com/tailhook/quick-error |
+| `quote` | 1.0.47 | MIT OR Apache-2.0 | https://github.com/dtolnay/quote |
+| `rayon` | 1.12.0 | MIT OR Apache-2.0 | https://github.com/rayon-rs/rayon |
+| `rayon-core` | 1.13.0 | MIT OR Apache-2.0 | https://github.com/rayon-rs/rayon |
+| `serde` | 1.0.229 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
+| `serde_core` | 1.0.229 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
+| `serde_derive` | 1.0.229 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
+| `serde_json` | 1.0.157 | MIT OR Apache-2.0 | https://github.com/serde-rs/json |
+| `shlex` | 2.0.1 | MIT OR Apache-2.0 | https://github.com/comex/rust-shlex |
+| `simd-adler32` | 0.3.10 | MIT | https://github.com/mcountryman/simd-adler32 |
+| `syn` | 3.0.10 | MIT OR Apache-2.0 | https://github.com/dtolnay/syn |
+| `thiserror` | 2.0.21 | MIT OR Apache-2.0 | https://github.com/dtolnay/thiserror |
+| `thiserror-impl` | 2.0.21 | MIT OR Apache-2.0 | https://github.com/dtolnay/thiserror |
+| `unicode-ident` | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | https://github.com/dtolnay/unicode-ident |
+| `zlib-rs` | 0.6.9 | Zlib | https://github.com/trifectatechfoundation/zlib-rs |
+| `zmij` | 1.0.23 | MIT | https://github.com/dtolnay/zmij |
+| `zune-core` | 0.5.4 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image |
+| `zune-jpeg` | 0.5.15 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg |
+
+Notes:
+
+- `boolmesh` (MPL-2.0) is used as a library without changes. MPL-2.0 section 3.3 lets it be combined with GPL code.
+- `meshopt` includes the meshoptimizer C++ library (MIT).
+- `bevy_mikktspace` is a Rust port of the MikkTSpace reference (Zlib) with MIT OR Apache-2.0 changes.
+
+## Tools that are not part of the binary
+
+| Tool | Licence | Use |
+|---|---|---|
+| `tools/validator` uses the Khronos `gltf-validator` npm package | Apache-2.0 | Optional glTF validation of test outputs. `npm install` gets it; it is not in this repository. |
+| Blender (`blender -b`) | GPL-3.0-or-later (binary) | Optional: the `blender` op and the parity oracles call an installed Blender. No Blender binary is in this repository. |

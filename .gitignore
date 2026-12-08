@@ -1,0 +1,4 @@
+target*/
+scratch/
+tools/validator/node_modules/
+*.tmp

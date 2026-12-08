@@ -1,0 +1,11 @@
+[package]
+name = "hcsmith-sculpt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "hcsmith sculpt: Blender 5.2 sculpt brush kernels (calc_faces), falloff, symmetry, headless strokes, SDF voxel remesh"
+
+[dependencies]
+hcsmith-core.workspace = true
+serde_json.workspace = true
+glam.workspace = true

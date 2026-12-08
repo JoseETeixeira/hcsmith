@@ -1,0 +1,27 @@
+[package]
+name = "hcsmith-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "hcsmith"
+path = "src/main.rs"
+
+[features]
+# Plugin crates whose members asked for registration (tool-notes/CORE_REQUESTS_ANSWERS.md).
+# `--no-default-features` builds the CLI with the core ops only.
+default = ["cloth", "bake", "sculpt"]
+cloth = ["dep:hcsmith-cloth"]
+bake = ["dep:hcsmith-bake"]
+sculpt = ["dep:hcsmith-sculpt"]
+
+[dependencies]
+hcsmith-core.workspace = true
+hcsmith-cloth = { path = "../hcsmith-cloth", optional = true }
+hcsmith-bake = { path = "../hcsmith-bake", optional = true }
+hcsmith-sculpt = { path = "../hcsmith-sculpt", optional = true }
+serde_json.workspace = true
+
+[dev-dependencies]
+glam.workspace = true

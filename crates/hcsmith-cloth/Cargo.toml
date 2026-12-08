@@ -1,0 +1,11 @@
+[package]
+name = "hcsmith-cloth"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "hcsmith cloth: port of the Blender cloth solver (implicit mass-spring, pins, sewing, collision) and an XPBD solver"
+
+[dependencies]
+hcsmith-core.workspace = true
+serde_json.workspace = true
+glam.workspace = true

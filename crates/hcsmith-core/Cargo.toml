@@ -1,0 +1,15 @@
+[package]
+name = "hcsmith-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "hcsmith core: scene, glTF I/O, mesh ops, inspect, repair, reduce, modelling, render, weights, ops registry"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+glam.workspace = true
+meshopt.workspace = true
+boolmesh.workspace = true
+image.workspace = true
+base64.workspace = true

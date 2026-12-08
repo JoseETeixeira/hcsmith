@@ -1,0 +1,30 @@
+[workspace]
+resolver = "3"
+members = ["crates/hcsmith-core", "crates/hcsmith-cli", "crates/hcsmith-bake", "crates/hcsmith-cloth", "crates/hcsmith-sculpt"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies]
+hcsmith-core = { path = "crates/hcsmith-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+glam = "0.32"
+meshopt = "0.7"
+boolmesh = "0.2.3"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+base64 = "0.22"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 8
+strip = true
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
