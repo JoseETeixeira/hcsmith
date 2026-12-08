@@ -38,6 +38,19 @@ pub fn polyline_dist(p: DVec3, path: &[DVec3]) -> f64 {
 }
 
 impl Region {
+    /// Region radius (sphere or tube).
+    pub fn radius(&self) -> f64 {
+        match self {
+            Region::Sphere { radius, .. } | Region::Tube { radius, .. } => *radius,
+        }
+    }
+    /// Distance from `p` to the sphere centre or to the tube path.
+    pub fn dist(&self, p: DVec3) -> f64 {
+        match self {
+            Region::Sphere { center, .. } => (p - *center).length(),
+            Region::Tube { path, .. } => polyline_dist(p, path),
+        }
+    }
     pub fn contains(&self, p: DVec3) -> bool {
         match self {
             Region::Sphere { center, radius } => (p - *center).length() <= *radius,
@@ -260,11 +273,15 @@ pub struct ControlResult {
     /// Why a target was not reached.
     pub note: Option<String>,
     pub verts_inside: usize,
+    /// Dabs of the first pass that were checked against the region, and how many of them lie outside it.
+    pub dabs_checked: usize,
+    pub dabs_outside_region: usize,
 }
 
 struct Runner<'a> {
     m: &'a mut SculptMesh,
     input: &'a StrokeInput,
+    regions: Option<&'a [Region]>,
     start: Vec<DVec3>,
     start_n: Vec<DVec3>,
     inside: Option<Vec<bool>>,
@@ -290,6 +307,19 @@ impl Runner<'_> {
             s
         });
         let r = run_stroke(self.m, brush, self.input);
+        if self.res.passes == 0
+            && let Some(rs) = self.regions
+        {
+            // the dab centres of the first pass are on the start surface: count those that the region cuts off.
+            // A dab counts as inside only when its centre is in the inner part of a region part (margin = half of
+            // the smaller of the dab radius and the region radius): near the border the region stops most of it.
+            self.res.dabs_checked = r.dabs.len();
+            self.res.dabs_outside_region = r
+                .dabs
+                .iter()
+                .filter(|d| !rs.iter().any(|g| g.dist(d.location) <= g.radius() - 0.5 * d.radius.min(g.radius())))
+                .count();
+        }
         self.res.dabs += r.dabs.len();
         self.last_dabs = r.dabs.len();
         self.res.overlap = r.overlap;
@@ -369,7 +399,7 @@ pub fn run_controlled(m: &mut SculptMesh, brush: &Brush, input: &StrokeInput, ct
         None
     };
     let sign = brush.flip();
-    let mut r = Runner { m, input, start: start.clone(), start_n, inside, sign, one_sided: ctl.one_sided, meter: meter.clone(), last_dabs: 0, res: ControlResult::default() };
+    let mut r = Runner { m, input, regions: ctl.regions.as_deref(), start: start.clone(), start_n, inside, sign, one_sided: ctl.one_sided, meter: meter.clone(), last_dabs: 0, res: ControlResult::default() };
     r.res.verts_inside = verts_inside;
     r.res.last_strength = brush.strength;
     if let Some(nm) = &meter {
@@ -459,7 +489,30 @@ pub fn run_controlled(m: &mut SculptMesh, brush: &Brush, input: &StrokeInput, ct
     if let Some(nm) = &meter {
         r.res.noise_after = Some(nm.rms(&r.m.pos));
     }
+    if region_cuts_off_path(&r.res) {
+        // the peak near the few dabs inside the region is not the stroke that was asked for
+        if r.res.target_ok.is_some() {
+            r.res.target_ok = Some(false);
+        }
+        if r.res.noise_ok.is_some() {
+            r.res.noise_ok = Some(false);
+        }
+        r.res.note = Some(region_cut_note(&r.res));
+    }
     r.res
+}
+
+/// True when the region holds less than half of the dab centres of the stroke path.
+pub fn region_cuts_off_path(res: &ControlResult) -> bool {
+    res.dabs_checked > 0 && 2 * res.dabs_outside_region > res.dabs_checked
+}
+
+/// Why a target does not count when the region cuts off most of the stroke path.
+pub fn region_cut_note(res: &ControlResult) -> String {
+    format!(
+        "the region cuts off the stroke: {} of {} dab centres on the path are outside the region or near its border, so the stroke changed only a part of the path. A tube region around a straight line between two surface points goes under a curved surface. Give region.path_m points on the surface (about one per radius_m along the path), or a larger region radius_m",
+        res.dabs_outside_region, res.dabs_checked
+    )
 }
 
 /// The note when more smooth passes do not lower the noise. It names only the other smooth modes, never the mode

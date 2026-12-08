@@ -395,6 +395,17 @@ fn sculpt_stroke(ctx: &mut Ctx, a: &Args) -> Result<Value> {
         if out_moved > 0 {
             failed.push(format!("region: {out_moved} vertices outside changed"));
         }
+        if cr.dabs_checked > 0 {
+            out["region"]["path_dabs"] = json!(cr.dabs_checked);
+            out["region"]["path_dabs_outside"] = json!(cr.dabs_outside_region);
+        }
+        if control::region_cuts_off_path(&cr) {
+            let note = control::region_cut_note(&cr);
+            ctx.warn(format!("sculpt_stroke: {note}."));
+            if target_disp.is_none() && target_noise.is_none() {
+                failed.push(format!("region: {note}"));
+            }
+        }
         let _ = rs;
     }
     if TARGET_BRUSHES.contains(&brush_name.as_str()) {

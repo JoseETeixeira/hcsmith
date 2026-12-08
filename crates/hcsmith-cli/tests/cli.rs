@@ -259,3 +259,27 @@ fn surface_smooth_stall_hint_names_other_modes() {
     assert!(!failed.contains("smooth_mode \\\"surface\\\""), "{failed}");
     assert!(failed.contains("\\\"fit\\\""), "{failed}");
 }
+
+/// Bench finding (round 5a): a region tube around a straight 2-point chord 41.7 mm under the surface cuts off most
+/// of the stroke. sculpt_stroke warns, reports the dabs outside, and does not report the target as reached.
+#[test]
+fn sculpt_region_chord_under_surface_warns_and_fails_target() {
+    let (r, depth) = (0.53_f64, 0.0417_f64);
+    let half = (1.0 - depth / r).acos();
+    let a = [r * half.cos(), -r * half.sin(), 0.0];
+    let b = [r * half.cos(), r * half.sin(), 0.0];
+    let ops = serde_json::json!([
+        {"op": "sphere", "name": "Rock", "radius_m": r, "segments": 128, "rings": 64},
+        {"op": "sculpt_stroke", "object": "Rock", "brush": "crease", "path_m": [a, b], "radius_m": 0.032,
+         "target_displacement_m": 0.006, "region": {"path_m": [a, b], "radius_m": 0.032}}
+    ]);
+    let out = bin().args(["run", "-e", &ops.to_string()]).output().unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    let last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    let res = &last["result"];
+    assert_eq!(res["target_displacement"]["ok"], false, "{last}");
+    assert_eq!(res["self_check"]["ok"], false, "{last}");
+    let (n, outside) = (res["region"]["path_dabs"].as_u64().unwrap(), res["region"]["path_dabs_outside"].as_u64().unwrap());
+    assert!(2 * outside > n, "{last}");
+    assert!(last.to_string().contains("cuts off the stroke"), "{last}");
+}

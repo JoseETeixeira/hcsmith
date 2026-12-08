@@ -9,6 +9,10 @@ calculate smooth normals again.
     positions around the region. If the surface around the region also has noise, the true reduction is less.
   - `region` (sphere `center_m` + `radius_m`, or tube `path_m` + `radius_m`, or a list): the vertices outside do
     not change. `region.verts_changed_outside` is 0. For smooth, use `radius_m` = 1.3 x the region radius.
+    The tool does not project the region `path_m` onto the surface: give points on the surface, about one per
+    `radius_m` (a straight line between two surface points goes under a curved surface). `region.path_dabs_outside`
+    counts the dabs with the centre outside or near the border of the region; if it is more than half of
+    `path_dabs`, the target does not count.
   - `one_sided`: no vertex moves against the brush direction (`against_direction_max_m` is 0).
   - Every result has `self_check`: `ok` and `failed` (asked against reached). Each failed item is also a warning.
 - `smooth_mode`: `laplacian` (Blender Smooth preset, default) makes convex parts smaller. `surface` (Blender

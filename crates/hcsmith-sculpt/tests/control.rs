@@ -101,7 +101,9 @@ fn crease_target_along_path_with_tube_region() {
     let b = DVec3::new(0.3, 0.2, 0.0).normalize() * R;
     let target = 0.006;
     let tube = 0.05;
-    let c = Control { target_displacement: Some(target), regions: Some(vec![Region::Tube { path: vec![a, b], radius: tube }]), ..ctl() };
+    // the region path follows the surface (a straight line from a to b goes far under the sphere)
+    let arc = arc_on_sphere(a, b, tube);
+    let c = Control { target_displacement: Some(target), regions: Some(vec![Region::Tube { path: arc.clone(), radius: tube }]), ..ctl() };
     let mut br = brush("crease", 0.5);
     br.dir_in = true;
     // brush radius larger than the region: the region still holds
@@ -109,7 +111,7 @@ fn crease_target_along_path_with_tube_region() {
     assert_eq!(r.target_ok, Some(true), "{r:?}");
     let mut deepest: f64 = 0.0;
     for v in 0..m.len() {
-        let inside = hcsmith_sculpt::control::polyline_dist(start[v], &[a, b]) <= tube;
+        let inside = hcsmith_sculpt::control::polyline_dist(start[v], &arc) <= tube;
         if !inside {
             assert_eq!(m.pos[v], start[v], "vertex {v} outside the region moved");
         } else {
@@ -117,6 +119,48 @@ fn crease_target_along_path_with_tube_region() {
         }
     }
     assert!((deepest - target).abs() < 0.1 * target, "deepest radial {deepest}");
+}
+
+/// Points on the sphere (radius R) along the great arc from `a` to `b`, at most `step` apart.
+fn arc_on_sphere(a: DVec3, b: DVec3, step: f64) -> Vec<DVec3> {
+    let ang = a.normalize().angle_between(b.normalize());
+    let n = ((ang * R / step).ceil() as usize).max(1);
+    (0..=n)
+        .map(|k| {
+            let t = k as f64 / n as f64;
+            let p = a.normalize() * ((1.0 - t) * ang).sin() + b.normalize() * (t * ang).sin();
+            p.normalize() * R
+        })
+        .collect()
+}
+
+/// Bench finding (round 5a): a 2-point region tube around the straight chord between two surface points. The
+/// chord goes 41.7 mm under the surface, so the region cuts off most of the stroke. The op must not report the
+/// target as reached, and it must say why.
+#[test]
+fn region_chord_under_the_surface_does_not_count_as_reached() {
+    let depth = 0.0417;
+    let half = (1.0 - depth / R).acos();
+    let a = DVec3::new(half.cos(), -half.sin(), 0.0) * R;
+    let b = DVec3::new(half.cos(), half.sin(), 0.0) * R;
+    assert!((R - ((a + b) * 0.5).length() - depth).abs() < 1e-9);
+    let (radius, target) = (0.032, 0.006);
+    let mut br = brush("crease", 0.5);
+    br.dir_in = true;
+    let mut m = sphere();
+    let c = Control { target_displacement: Some(target), regions: Some(vec![Region::Tube { path: vec![a, b], radius }]), ..ctl() };
+    let r = run_controlled(&mut m, &br, &input(&[a, b], radius), &c);
+    assert!(r.dabs_checked > 10, "{r:?}");
+    assert!(hcsmith_sculpt::control::region_cuts_off_path(&r), "{r:?}");
+    assert_eq!(r.target_ok, Some(false), "{r:?}");
+    assert!(r.note.as_deref().unwrap_or("").contains("cuts off the stroke"), "{r:?}");
+    // the same stroke with the region path on the surface reaches the target
+    let mut m2 = sphere();
+    let arc = arc_on_sphere(a, b, radius);
+    let c2 = Control { target_displacement: Some(target), regions: Some(vec![Region::Tube { path: arc, radius }]), ..ctl() };
+    let r2 = run_controlled(&mut m2, &br, &input(&[a, b], radius), &c2);
+    assert_eq!(r2.dabs_outside_region, 0, "{r2:?}");
+    assert_eq!(r2.target_ok, Some(true), "{r2:?}");
 }
 
 #[test]
