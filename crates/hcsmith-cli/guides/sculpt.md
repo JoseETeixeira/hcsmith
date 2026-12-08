@@ -13,13 +13,16 @@ calculate smooth normals again.
   - Every result has `self_check`: `ok` and `failed` (asked against reached). Each failed item is also a warning.
 - `smooth_mode`: `laplacian` (Blender Smooth preset, default) makes convex parts smaller. `surface` (Blender
   Surface Smooth) keeps the shape better. `fit` (hcsmith, not Blender) moves each vertex toward the surface fitted
-  around the region; it is the default with `target_noise_reduction`. Measured on a UV sphere (radius 0.6 m,
-  96 x 48) with +-2.5 mm noise in a region of 0.15 m and `radius_m` 0.195: laplacian makes the noise larger
-  (the cap sinks); surface stops at about 50 %; fit reached 50 %, 70 % and 85 % (an independent check found the
-  same values within 0.3 points).
-- Measured on the same sphere: inflate, one path point, `radius_m` 0.14, `target_displacement_m` 0.015 ->
-  9 passes, 15.0 mm at the centre, 12.0 / 9.7 / 6.0 / 4.6 / 1.3 mm at 1/7 .. 6/7 of the radius. Crease along a path
-  0.3 m long, `radius_m` 0.04, `target_displacement_m` 0.005 -> 2 passes (76 dabs), 5.0 mm deep.
+  around the region; it is the default with `target_noise_reduction`.
+- Measured on a rounded box (0.86 x 0.36 x 0.26 m, `bevel_m` 0.045, `voxel_remesh` 0.006 m, 34,640 vertices), a
+  ridge along X on the top face, path 0.46 m long:
+  - draw, `radius_m` 0.045, `target_displacement_m` 0.012, `one_sided`, tube region 0.045 -> 2 passes
+    (104 dabs), 12.0 mm high, 0 vertices changed outside.
+  - flatten along the ridge (2 points, `radius_m` 0.052, no target) -> 1 pass, vertices moved at most 2.9 mm in
+    and 0.9 mm out.
+  - smooth the ridge (tube region 0.048, `radius_m` 0.062), `target_noise_reduction` 0.5 / 0.7 / 0.85:
+    fit reached 0.64 / 0.78 / 0.86 in 2 / 3 / 4 passes; laplacian 0.56 / 0.73 / 0.87 in 4 / 7 / 12 passes;
+    surface removed less than 1 % (Surface Smooth keeps the start shape, and the ridge is shape).
 - Without a target: one dab moves a vertex at most `radius_m` x `strength`^2 x brush factor x `overlap_factor`
   (draw, crease, blob 1; inflate 0.25; clay_strips 0.3). `overlap_factor` is in the result (0.2 at 10 % spacing).
   A long path gives a vertex about 1 / `overlap_factor` dabs; `repeat` runs the stroke again.

@@ -93,6 +93,12 @@ fn spec_names_no_task_folder_path() {
     ] {
         assert!(!sculpt.contains(bad), "sculpt section contains task value {bad:?}");
     }
+    // P8 freeze: the measured sculpt case must not copy the P8 scenario (a noisy region on a UV sphere, then inflate,
+    // then crease).
+    assert!(!(sculpt.contains("UV sphere") && sculpt.contains("noise")), "sculpt section has a UV sphere with noise");
+    for bad in ["0.195", "2.5 mm", "96 x 48", "0.6 m"] {
+        assert!(!sculpt.contains(bad), "sculpt section contains the old P8-like case value {bad:?}");
+    }
     for must in ["target_displacement_m", "target_noise_reduction", "**region**", "self_check"] {
         let must = must.trim_matches('*');
         assert!(sculpt.contains(must), "sculpt section lacks {must}");
