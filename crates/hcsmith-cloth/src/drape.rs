@@ -1037,7 +1037,7 @@ pub fn run_job(job: &Value, o: &DrapeOptions) -> std::result::Result<DrapeResult
                 let step: Vec<f64> = current.iter().zip(&last).map(|(a, b)| norm3(sub3(*a, *b))).collect();
                 let (smax, sarg) = step.iter().enumerate().fold((0.0f64, 0usize), |m, (i, &d)| if d > m.0 { (d, i) } else { m });
                 convergence.push(json!({"frame": frame, "p95StepM": np_percentile(&step, 95.0), "maxStepM": smax, "maxStepVertex": sarg,
-                    "airDamping": cloth.s.air_damping, "velocityScale": cloth.velocity_scale, "settleContact": cloth.s.full_contact_cancel, "cgIterations": cloth.last_result.iterations}));
+                    "airDamping": cloth.s.air_damping, "velocityScale": cloth.velocity_scale, "settleContact": settle_contact, "cgIterations": cloth.last_result.iterations}));
                 last = current;
                 if let Ok(dir) = std::env::var("HCSMITH_DRAPE_TRACE") {
                     // debug: raw float32 positions (Y-up) of each frame, and the per-frame report
