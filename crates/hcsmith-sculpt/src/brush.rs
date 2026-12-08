@@ -140,6 +140,16 @@ pub struct Brush {
     /// BRUSH_PLANE_TRIM with plane_trim value.
     pub plane_trim: Option<f64>,
     pub auto_smooth: f64,
+    /// Smooth deform type SURFACE (`do_surface_smooth_brush`); false = LAPLACIAN.
+    pub smooth_surface: bool,
+    /// `surface_smooth_shape_preservation`.
+    pub surface_alpha: f64,
+    /// `surface_smooth_current_vertex`.
+    pub surface_beta: f64,
+    /// `surface_smooth_iterations`.
+    pub surface_iterations: usize,
+    /// hcsmith smooth mode "fit" (not Blender, `control.rs`): move toward the surface fitted around the region.
+    pub smooth_fit: bool,
 }
 
 pub const BRUSH_NAMES: &[&str] = &["draw", "clay_strips", "smooth", "inflate", "crease", "crease_sharp", "blob", "flatten", "fill", "scrape", "grab", "pinch", "layer", "mask"];
@@ -171,6 +181,11 @@ impl Brush {
             front_face: false,
             plane_trim: None,
             auto_smooth: 0.0,
+            smooth_surface: false,
+            surface_alpha: 0.5,
+            surface_beta: 0.5,
+            surface_iterations: 4,
+            smooth_fit: false,
         };
         Some(match name {
             "draw" => base,

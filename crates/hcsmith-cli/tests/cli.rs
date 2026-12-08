@@ -83,6 +83,19 @@ fn spec_names_no_task_folder_path() {
     for bad in ["radius 0.5", "0.10", "0.03", "0.12", "20.0 mm", "20 mm", "\"radius_m\":0.1,", "\"radius_m\":0.03", "\"radius_m\":0.12", "\"repeat\":4"] {
         assert!(!sculpt.contains(bad), "sculpt section contains task value {bad:?}");
     }
+    // sculpt R2: the targets and regions must not repeat the task values either (displacement, depth, noise
+    // reduction, region radii, points).
+    for bad in [
+        "0.008", "8 mm", "0.02 m", "0.4583", "60 %", "0.6 =", "\"radius_m\":0.1}", "\"radius_m\":0.1]",
+        "\"target_displacement_m\":0.02", "\"target_displacement_m\":0.008", "\"target_noise_reduction\":0.6",
+        "[0.5,0.0,0.0]", "[0.5, 0, 0]", "[0.0,-0.5,0.0]", "[0, -0.5, 0]",
+    ] {
+        assert!(!sculpt.contains(bad), "sculpt section contains task value {bad:?}");
+    }
+    for must in ["target_displacement_m", "target_noise_reduction", "**region**", "self_check"] {
+        let must = must.trim_matches('*');
+        assert!(sculpt.contains(must), "sculpt section lacks {must}");
+    }
     let bake = section("bake");
     assert!(bake.contains("Notes (bake)") && bake.contains("**bake**"));
     for bad in ["0.02 m", "\"ao_distance_m\":0.02", "\"cage_extrusion_m\":0.02", "\"max_ray_distance_m\":0.04"] {
@@ -196,4 +209,25 @@ fn mcp_initialize_list_call() {
     assert!((size[1].as_f64().unwrap() - 0.2).abs() < 1e-3, "{size}");
     drop(stdin);
     assert!(child.wait().unwrap().success());
+}
+
+/// sculpt R2: the sculpt guide example runs on a sphere named Rock, and each stroke reaches its target with the
+/// region kept (self_check ok).
+#[test]
+fn sculpt_guide_example_runs() {
+    let (_, s, _) = spec_of(&["sculpt"]);
+    let js = s.split("Notes (sculpt)").nth(1).unwrap().split("```json").nth(1).unwrap().split("```").next().unwrap();
+    let mut ops: Vec<serde_json::Value> = serde_json::from_str(js).unwrap();
+    ops.insert(0, serde_json::json!({"op": "sphere", "name": "Rock", "radius_m": 0.53, "segments": 128, "rings": 64}));
+    let out = bin().args(["run", "-e", &serde_json::to_string(&ops).unwrap()]).output().unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success(), "{text}");
+    let lines: Vec<serde_json::Value> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    for l in &lines[1..] {
+        let r = &l["result"];
+        assert_eq!(r["self_check"]["ok"], true, "{r}");
+        assert_eq!(r["region"]["verts_changed_outside"], 0, "{r}");
+    }
+    let r = &lines[1]["result"];
+    assert!((r["target_displacement"]["reached_m"].as_f64().unwrap() - 0.006).abs() <= 0.006 * 0.02, "{r}");
 }
