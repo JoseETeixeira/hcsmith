@@ -68,6 +68,16 @@ pub struct Settings {
     pub loop_count: u32,
     pub clamp: f32,
     pub self_clamp: f32,
+    /// Not Blender (settle contact): cancel all of the approaching normal velocity at an object
+    /// contact (Blender cancels 1/1.5 of it), and scale the push-out (repulse) velocity.
+    pub full_contact_cancel: bool,
+    pub repulse_scale: f32,
+    /// Not Blender (settle contact): Coulomb friction coefficient at object contacts, also in the
+    /// push-out (resting) branch where Blender has no friction. 0 = Blender friction only.
+    pub contact_mu: f32,
+    /// Not Blender (settle contact): the impulse of a vertex is the mean of its pair impulses, not the
+    /// largest value of each component.
+    pub mean_impulse: bool,
 }
 
 impl Default for Settings {
@@ -104,6 +114,10 @@ impl Default for Settings {
             loop_count: 2,
             clamp: 0.0,
             self_clamp: 0.0,
+            full_contact_cancel: false,
+            repulse_scale: 1.0,
+            contact_mu: 0.0,
+            mean_impulse: false,
         }
     }
 }
@@ -194,6 +208,10 @@ pub struct Cloth {
     pub gravity_frame: Option<V3>,
     /// Seconds spent in force setup, velocity solve (CG) and collision (for reports).
     pub time_s: [f64; 3],
+    /// Not Blender: scale of the end velocity of each step, after the collision impulses (1 = Blender).
+    /// A value below 1 damps the collision push-out velocity too (air damping acts only before the
+    /// collision step).
+    pub velocity_scale: f32,
 }
 
 fn ordered(a: u32, b: u32) -> (u32, u32) {
@@ -294,6 +312,7 @@ impl Cloth {
             gravity_scale: 1.0,
             gravity_frame: None,
             time_s: [0.0; 3],
+            velocity_scale: 1.0,
         };
         cloth.apply_vgroup(input);
         cloth.build_springs(&edges)?;
@@ -615,6 +634,12 @@ impl Cloth {
             worst.iterations = worst.iterations.max(r.iterations);
             worst.error = worst.error.max(r.error);
             self.solve_collisions(colliders, step, dt);
+            if self.velocity_scale != 1.0 {
+                let k = self.velocity_scale;
+                for v in self.id.vnew.iter_mut() {
+                    *v = mul(*v, k);
+                }
+            }
             let t3 = std::time::Instant::now();
             self.time_s[0] += (t1 - t0).as_secs_f64();
             self.time_s[1] += (t2 - t1).as_secs_f64();

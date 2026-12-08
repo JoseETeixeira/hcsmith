@@ -23,14 +23,15 @@ use std::sync::atomic::Ordering;
 
 type D3 = [f64; 3];
 
-const OP_DOC: &str = "Drape the garments of a clothing studio drape job (the job JSON of stages/drape.py: source .npz, meta, pattern, \
-body folder, output .npz, report .json, frames). One op does all of blender/drape.py: weld of the panel copies, clearance push out of the \
-body, pins per garment family, Blender cloth simulation (quality 8, collision quality 4, self collision, sewing springs, gravity ramp \
-over 8 frames), metric finish (240 iterations of rest-length projection), end clearance push, unweld. Garments run in layer order; each \
-finished layer is a collider for the next layers. exact=true gives the same output arrays as drape.py in blender -b --threads 4 (Blender \
-5.2, bit-exact); exact=false (default) is faster and gives the same drape metrics within tolerance (stretch, penetrations, min distance; \
-Hausdorff distance to the exact result about 1 cm or less). Writes the output .npz (panel positions *_pos and *_mobility, Y-up metres) \
-and the report .json; adds one object per garment to the scene (add_objects). Space: Y-up metres (job arrays, glTF).";
+/// Joint finish: stop when the largest clearance push of a round is below this (metres). The same
+/// value is in the clothing studio metric_relax.py.
+pub const JOINT_TOLERANCE_M: f64 = 0.0002;
+
+
+const OP_DOC: &str = "Drape the garments of a clothing studio drape job (the stages/drape.py job JSON) as blender/drape.py does: weld, \
+clearance push, pins, Blender cloth simulation, metric finish, unweld; garments in layer order. Defaults: rest = edited pattern, settle \
+phase until the drape.py settle rule holds, joint finish. blender52=true = the old Blender 5.2 drape.py (bit-exact with exact=true). \
+Read garments[].settled, settled_frame, strain_after. Writes the output .npz and report .json. Space: Y-up metres.";
 
 pub fn register(reg: &mut Registry) {
     reg.add(OpSpec {
@@ -39,13 +40,21 @@ pub fn register(reg: &mut Registry) {
         doc: OP_DOC,
         params: vec![
             req("job", PType::Str, "path of the drape job JSON (keys: source, meta, pattern, body, output, report, frames)"),
-            opt("exact", PType::Bool, json!(false), "true = bit-exact copy of drape.py in Blender 5.2 (slow); false = fast path (same metrics within tolerance)"),
+            opt("exact", PType::Bool, json!(false), "true = bit-exact float order of Blender (slow); false = fast, same model"),
             opt("output_npz", PType::Str, Value::Null, "write the draped arrays here (default: the job 'output' path)"),
             opt("report_json", PType::Str, Value::Null, "write the report here (default: the job 'report' path)"),
-            opt("frames", PType::Int, Value::Null, "Blender frames including the start frame (default: the job 'frames'; drape.py uses 32 = 31 steps)"),
-            opt("add_objects", PType::Bool, json!(true), "add one mesh object per garment (panel vertices, Y-up metres, _MOBILITY attribute) to the scene"),
-            opt("threads", PType::Int, Value::Null, "CPU threads (default: 4 if exact, else half of the CPUs, 4..16; env HCSMITH_THREADS). The result does not depend on it"),
-            opt("blender_threads", PType::Int, json!(4), "exact: thread count of the Blender run to copy (blender --threads); it sets the Blender edge order"),
+            opt("frames", PType::Int, Value::Null, "Blender frames with the start frame (default: the job 'frames')"),
+            opt("add_objects", PType::Bool, json!(true), "add one mesh object per garment (_MOBILITY attribute)"),
+            opt("threads", PType::Int, Value::Null, "CPU threads (default: env HCSMITH_THREADS, else 4..16); the result does not change"),
+            opt("blender_threads", PType::Int, json!(4), "exact: the blender --threads of the run to copy (edge order)"),
+            opt("blender52", PType::Bool, json!(false), "old Blender 5.2 drape.py for parity: rest 'arranged', no settle, finish 'drape.py'. A given parameter wins"),
+            opt("rest", PType::Str, Value::Null, "'pattern' (default; the drape.py rest_shape_key) or 'arranged' (3D arrangement, as Blender 5.2)"),
+            opt("settle", PType::Bool, Value::Null, "true (default) = run until the drape.py settle rule holds, up to max_frames"),
+            opt("max_frames", PType::Int, json!(240), "settle: largest frame count"),
+            opt("settle_tuning", PType::Any, Value::Null, "object; from frame contact_frame (32; 0 = off): mean impulse per vertex, friction mu (0.5), push-out x repulse_scale (0.5), air damping to air_damping (40) over ramp_frames (8)"),
+            opt("finish", PType::Str, Value::Null, "'joint' (default: rounds of projection and push until the push < 0.2 mm) or 'drape.py' (ends on a push)"),
+            opt("finish_rounds", PType::Int, json!(50), "joint finish: largest round count"),
+            opt("max_displacement_m", PType::Num, Value::Null, "error above this vertex move (default 0.5)"),
         ],
         run: Arc::new(run_op),
     });
@@ -488,6 +497,7 @@ fn metric_finish(
     margin: f64,
     iterations: usize,
     threads: usize,
+    joint: Option<(usize, f64)>,
 ) -> (Vec<D3>, Value) {
     let n = positions.len();
     let mut v = positions.to_vec();
@@ -578,7 +588,8 @@ fn metric_finish(
                 }
             }
         }
-        if it % 8 == 0 || it == iterations - 1 {
+        // joint: the tail below does the last push
+        if it % 8 == 0 || (joint.is_none() && it == iterations - 1) {
             par_for(&mut v, threads, |_, p| {
                 surface.push(p, margin);
             });
@@ -588,8 +599,61 @@ fn metric_finish(
             history.push(json!({"iteration": it + 1, "p95StepM": np_percentile(&step, 95.0), "maxStepM": np_max(&step), "strain": strain(&v)}));
         }
     }
+    // joint finish: rounds of 8 projection iterations (no fairing) and one clearance push, until the
+    // largest push of a round is below the tolerance. The push is then too small to undo the projection.
+    let mut joint_rep = Value::Null;
+    if let Some((max_rounds, tol)) = joint {
+        let mut rounds = 0usize;
+        let mut last_push = f64::INFINITY;
+        let mut pushed_n = 0usize;
+        while rounds < max_rounds {
+            let old = v.clone();
+            for _ in 0..8 {
+                for e in 0..ne {
+                    let delta = sub3(v[eb[e]], v[ea[e]]);
+                    let distance = norm3(delta);
+                    let s = (distance - lengths[e]) / distance.max(1e-12);
+                    corr[e] = [delta[0] * s, delta[1] * s, delta[2] * s];
+                }
+                for k in 0..3 {
+                    total.iter_mut().for_each(|t| *t = 0.0);
+                    for e in 0..ne {
+                        let (a, b) = (ea[e], eb[e]);
+                        let denom = (mobility[a] + mobility[b]).max(1e-12);
+                        total[a] += corr[e][k] * mobility[a] / denom;
+                    }
+                    for e in 0..ne {
+                        let (a, b) = (ea[e], eb[e]);
+                        let denom = (mobility[a] + mobility[b]).max(1e-12);
+                        total[b] += -corr[e][k] * mobility[b] / denom;
+                    }
+                    for i in 0..n {
+                        v[i][k] += 0.8 * total[i] / degree[i].max(1) as f64;
+                    }
+                }
+            }
+            let mut pushed: Vec<(D3, Option<f64>)> = v.iter().map(|p| (*p, None)).collect();
+            par_for(&mut pushed, threads, |_, r| {
+                r.1 = surface.push(&mut r.0, margin);
+            });
+            last_push = pushed.iter().filter_map(|r| r.1).fold(0.0, f64::max);
+            pushed_n = pushed.iter().filter(|r| r.1.is_some()).count();
+            for (i, r) in pushed.into_iter().enumerate() {
+                v[i] = r.0;
+            }
+            rounds += 1;
+            let step: Vec<f64> = v.iter().zip(&old).map(|(a, b)| norm3(sub3(*a, *b))).collect();
+            if rounds.is_multiple_of(5) || last_push < tol {
+                history.push(json!({"iteration": iterations + 8 * rounds, "p95StepM": np_percentile(&step, 95.0), "maxStepM": np_max(&step), "strain": strain(&v), "maxPushM": last_push, "pushed": pushed_n}));
+            }
+            if last_push < tol {
+                break;
+            }
+        }
+        joint_rep = json!({"rounds": rounds, "maxRounds": max_rounds, "toleranceM": tol, "converged": last_push < tol, "lastMaxPushM": last_push, "lastPushed": pushed_n});
+    }
     let maxcorr = np_max(&v.iter().zip(&original).map(|(a, b)| norm3(sub3(*a, *b))).collect::<Vec<_>>());
-    let rep = json!({"method": "sewn edited-rest-edge projection and local curvature fairing", "iterations": iterations,
+    let rep = json!({"method": if joint.is_some() { "sewn edited-rest-edge projection and local curvature fairing, then rounds of 8 projection iterations and one clearance push to a joint tolerance" } else { "sewn edited-rest-edge projection and local curvature fairing" }, "iterations": iterations, "joint": joint_rep,
         "strainBefore": before, "strainAfter": strain(&v), "history": history, "maxCorrectionM": maxcorr,
         "restLengthsChanged": false, "topologyChanged": false});
     (v, rep)
@@ -626,6 +690,56 @@ pub struct DrapeOptions {
     pub frames: Option<usize>,
     pub threads: usize,
     pub blender_threads: usize,
+    /// Rest shape = the edited pattern (UV metres, the drape.py `rest_shape_key`). false = the 3D
+    /// arrangement (what Blender 5.2 does: it ignores `rest_shape_key`).
+    pub rest_pattern: bool,
+    /// Run more frames after `frames` until the drape.py settle rule holds, up to `max_frames`.
+    pub settle: bool,
+    pub max_frames: usize,
+    /// Air damping (Blender `air_damping`) after the gravity ramp; it goes linearly from 2 (drape.py)
+    /// to this value over `damping_ramp_frames` frames. 2 = no change.
+    pub settle_air_damping: f32,
+    pub damping_ramp_frames: usize,
+    /// metric finish: largest count of joint rounds (8 projection iterations and one push); 0 = drape.py finish.
+    pub finish_tail: usize,
+    /// Experimental overrides (None = drape.py value).
+    pub quality: Option<u32>,
+    pub self_collision: Option<bool>,
+    pub friction: Option<f32>,
+    /// Cloth collision distance (`distance_min`, drape.py 0.008) and collider outer thickness
+    /// (body proxy, drape.py 0.004).
+    pub collision_distance: Option<f32>,
+    pub collider_thickness: Option<f32>,
+    /// Settle: end velocity scale per solver step after the collision step (1 = Blender), reached
+    /// linearly over `damping_ramp_frames` from frame 9.
+    pub settle_velocity_scale: f32,
+    /// Settle contact from frame `settle_contact_frame` (0 = never): full cancel of the approaching
+    /// normal velocity at body contacts and this scale of the push-out velocity.
+    pub settle_contact_frame: usize,
+    pub settle_repulse_scale: f32,
+    pub settle_mu: f32,
+    /// Settle contact keeps the Blender part of the approaching-normal cancel (false = full cancel).
+    pub settle_blender_cancel: bool,
+    /// Error when a vertex moves more than this from the start (drape.py: 0.5 m).
+    pub max_displacement: f64,
+}
+
+impl DrapeOptions {
+    /// The fixed drape (the op defaults): pattern rest, settle phase from frame 32, joint finish.
+    pub fn fixed(exact: bool, threads: usize) -> DrapeOptions {
+        DrapeOptions { exact, frames: None, threads, blender_threads: 4, rest_pattern: true, settle: true, max_frames: 240,
+            settle_air_damping: 40.0, damping_ramp_frames: 8, finish_tail: 50, quality: None, self_collision: None, friction: None,
+            collision_distance: None, collider_thickness: None, settle_velocity_scale: 1.0, settle_contact_frame: 32, settle_repulse_scale: 0.5,
+            settle_mu: 0.5, settle_blender_cancel: true, max_displacement: 0.5 }
+    }
+
+    /// The old drape.py behaviour of Blender 5.2 (bit-exact with `exact`).
+    pub fn blender52(exact: bool, frames: Option<usize>, threads: usize, blender_threads: usize) -> DrapeOptions {
+        DrapeOptions { exact, frames, threads, blender_threads, rest_pattern: false, settle: false, max_frames: 0, settle_air_damping: 2.0,
+            damping_ramp_frames: 1, finish_tail: 0, quality: None, self_collision: None, friction: None,
+            collision_distance: None, collider_thickness: None, settle_velocity_scale: 1.0, settle_contact_frame: 0, settle_repulse_scale: 1.0, settle_mu: 0.0, settle_blender_cancel: false,
+            max_displacement: 0.5 }
+    }
 }
 
 pub fn run_job(job: &Value, o: &DrapeOptions) -> std::result::Result<DrapeResult, String> {
@@ -838,9 +952,11 @@ pub fn run_job(job: &Value, o: &DrapeOptions) -> std::result::Result<DrapeResult
             let excluded = sewn_exclusion(&sim_v, &inverse, &count, 0.012);
             let n_excl = excluded.iter().filter(|&&x| x).count();
             let n_seam = inverse.iter().filter(|&&k| count[k] > 1).count();
+            // drape.py: rest_coords = np.c_[uv, 0] @ R.T (Blender (u, 0, v)), float32 shape-key coordinates
+            let rest: Option<Vec<V3>> = if o.rest_pattern { Some(uv.iter().map(|q| [q[0] as f32, 0.0f32, q[1] as f32]).collect()) } else { None };
             let input = ClothInput {
                 positions: sim_v.iter().map(to_b).collect(),
-                rest: None,
+                rest,
                 tris: tris.clone(),
                 edges: Some(blender_edges(&tris, &seam_edges, o.blender_threads.max(1))),
                 loose_edges: seam_edges.clone(),
@@ -874,19 +990,69 @@ pub fn run_job(job: &Value, o: &DrapeOptions) -> std::result::Result<DrapeResult
                 fast: !o.exact,
                 ..Settings::default()
             };
+            let mut s = s;
+            if let Some(q) = o.quality {
+                s.steps_per_frame = q.max(1);
+            }
+            if let Some(sc) = o.self_collision {
+                s.self_collision = sc;
+            }
+            if let Some(e) = o.collision_distance {
+                s.epsilon = e;
+            }
             let mut cloth = Cloth::new(&input, s)?;
             let ts = std::time::Instant::now();
             let from_b = |x: V3| -> D3 { [x[0] as f64, x[2] as f64, -(x[1] as f64)] };
             let mut last: Vec<D3> = cloth.verts.iter().map(|q| from_b(q.x)).collect();
             let mut convergence = vec![];
-            for frame in 2..=frames {
+            let quiet = |r: &Value| r["p95StepM"].as_f64().unwrap_or(1.0) < 0.0005 && r["maxStepM"].as_f64().unwrap_or(1.0) < 0.002;
+            let last_frame = if o.settle { o.max_frames.max(frames) } else { frames };
+            let mut settled_frame: Option<usize> = None;
+            if let Some(f) = o.friction {
+                for c in colliders.iter_mut() {
+                    c.friction = f;
+                }
+            }
+            if let Some(t) = o.collider_thickness {
+                let c0 = &colliders[0];
+                colliders[0] = Collider::new(&c0.name.clone(), c0.x.clone(), c0.tris.clone(), t, c0.friction, c0.culling, c0.use_normal);
+            }
+            for frame in 2..=last_frame {
                 let k = ((frame - 1) as f64 / 8.0).min(1.0);
                 cloth.gravity_frame = Some([0.0, 0.0, (-9.81 * k) as f32]);
+                // settle damping: from 2 (drape.py) to settle_air_damping after the gravity ramp
+                let start = if o.settle_contact_frame > 0 { o.settle_contact_frame } else { 9 };
+                let ramp = (((frame as f64) - start as f64) / o.damping_ramp_frames.max(1) as f64).clamp(0.0, 1.0);
+                cloth.s.air_damping = (2.0 + (o.settle_air_damping as f64 - 2.0) * ramp) as f32;
+                cloth.velocity_scale = (1.0 + (o.settle_velocity_scale as f64 - 1.0) * ramp) as f32;
+                let settle_contact = o.settle_contact_frame > 0 && frame >= o.settle_contact_frame;
+                if settle_contact {
+                    cloth.s.full_contact_cancel = !o.settle_blender_cancel;
+                    cloth.s.repulse_scale = o.settle_repulse_scale;
+                    cloth.s.contact_mu = o.settle_mu;
+                    cloth.s.mean_impulse = true;
+                }
                 cloth.step_frame(&mut colliders);
                 let current: Vec<D3> = cloth.verts.iter().map(|q| from_b(q.x)).collect();
                 let step: Vec<f64> = current.iter().zip(&last).map(|(a, b)| norm3(sub3(*a, *b))).collect();
-                convergence.push(json!({"frame": frame, "p95StepM": np_percentile(&step, 95.0), "maxStepM": np_max(&step)}));
+                let (smax, sarg) = step.iter().enumerate().fold((0.0f64, 0usize), |m, (i, &d)| if d > m.0 { (d, i) } else { m });
+                convergence.push(json!({"frame": frame, "p95StepM": np_percentile(&step, 95.0), "maxStepM": smax, "maxStepVertex": sarg,
+                    "airDamping": cloth.s.air_damping, "velocityScale": cloth.velocity_scale, "settleContact": cloth.s.full_contact_cancel, "cgIterations": cloth.last_result.iterations}));
                 last = current;
+                if let Ok(dir) = std::env::var("HCSMITH_DRAPE_TRACE") {
+                    // debug: raw float32 positions (Y-up) of each frame, and the per-frame report
+                    let bytes: Vec<u8> = last.iter().flat_map(|p| p.iter().flat_map(|&x| (x as f32).to_le_bytes())).collect();
+                    let _ = std::fs::write(format!("{dir}/{gid}_f{frame:04}.f32"), bytes);
+                }
+                if !last.iter().all(|p| p.iter().all(|x| x.is_finite())) {
+                    break;
+                }
+                if convergence.len() >= 4 && convergence[convergence.len() - 4..].iter().all(quiet) {
+                    settled_frame.get_or_insert(frame);
+                    if o.settle && frame >= frames {
+                        break;
+                    }
+                }
             }
             t_sim += ts.elapsed().as_secs_f64();
             if last.iter().any(|p| !p.iter().all(|x| x.is_finite())) {
@@ -900,8 +1066,8 @@ pub fn run_job(job: &Value, o: &DrapeOptions) -> std::result::Result<DrapeResult
                     darg = i;
                 }
             }
-            if dmax > 0.5 {
-                return Err(format!("drape: {gid}: unstable drape (>0.5 m displacement): ({dmax}, {darg}, {}, {:?}, {:?})", sim_pin[darg], sim_v[darg], last[darg]));
+            if dmax > o.max_displacement {
+                return Err(format!("drape: {gid}: unstable drape (>{} m displacement): ({dmax}, {darg}, {}, {:?}, {:?})", o.max_displacement, sim_pin[darg], sim_v[darg], last[darg]));
             }
             let seam_residual = seam_edges.iter().map(|e| norm3(sub3(last[e[0] as usize], last[e[1] as usize]))).fold(0.0, f64::max);
             v = vec![[0.0f64; 3]; nk];
@@ -916,15 +1082,18 @@ pub fn run_job(job: &Value, o: &DrapeOptions) -> std::result::Result<DrapeResult
                 }
             }
             let tail = &convergence[convergence.len().saturating_sub(4)..];
-            let settled = convergence.len() >= 4 && tail.iter().all(|r| r["p95StepM"].as_f64().unwrap_or(1.0) < 0.0005 && r["maxStepM"].as_f64().unwrap_or(1.0) < 0.002);
-            solver = json!({"name": "hcsmith cloth (Blender Cloth port)", "exact": o.exact, "frames": frames, "fps": 30,
+            let settled = convergence.len() >= 4 && tail.iter().all(quiet);
+            let frames_run = convergence.len() + 1;
+            solver = json!({"name": "hcsmith cloth (Blender Cloth port)", "exact": o.exact, "frames": frames_run, "framesAsked": frames, "fps": 30,
+                "settleRun": o.settle, "maxFrames": last_frame, "settledFrame": settled_frame, "settleAirDamping": o.settle_air_damping,
+                "restShape": if o.rest_pattern { "edited pattern (rest_shape_key)" } else { "3D arrangement (Blender 5.2)" },
                 "settings": {"quality": 8, "mass": vertex_mass, "air_damping": 2.0, "tension_stiffness": 30.0, "compression_stiffness": 30.0,
                     "shear_stiffness": 15.0, "bending_stiffness": 1.0, "tension_damping": 8.0, "compression_damping": 8.0,
                     "shear_damping": 6.0, "bending_damping": 1.0, "pin_stiffness": 1.0},
                 "simulated": true, "maxDisplacementM": dmax, "freeVertices": pin.iter().filter(|&&p| p < 0.999).count(),
                 "calibration": "authored_unvalidated; Blender stiffness is not a conversion of the PIE material constants",
-                "initialCondition": "3D arrangement; native loose-edge sewing springs; rest lengths of the 3D arrangement (Blender 5.2 ignores rest_shape_key)",
-                "sewingSprings": seam_edges.len(), "sewingForceMaxN": 0.0, "preClosureSeamGapM": seam_residual, "restMetric": "3D arrangement",
+                "initialCondition": if o.rest_pattern { "3D arrangement; native loose-edge sewing springs; 2D edited-pattern rest lengths" } else { "3D arrangement; native loose-edge sewing springs; rest lengths of the 3D arrangement (Blender 5.2 ignores rest_shape_key)" },
+                "sewingSprings": seam_edges.len(), "sewingForceMaxN": 0.0, "preClosureSeamGapM": seam_residual, "restMetric": if o.rest_pattern { "edited pattern metres" } else { "3D arrangement" },
                 "restAreaM2": area_total, "totalMassKg": mass_total, "vertexMassKg": vertex_mass,
                 "massDistribution": "equal per-vertex share of edited area times authored areal density",
                 "selfCollisionExclusion": {"meaning": "positive weights exclude faces from Blender self-collision", "radiusM": 0.012,
@@ -934,7 +1103,7 @@ pub fn run_job(job: &Value, o: &DrapeOptions) -> std::result::Result<DrapeResult
                     "collisionBroad": cloth.coll.time_s[0], "collisionNarrow": cloth.coll.time_s[1], "collisionResponse": cloth.coll.time_s[2], "collisionNarrowSelf": cloth.coll.time_s[3], "collisionResponseMerge": cloth.coll.time_s[4],
                     "pairTests": {"computed": cloth.coll.tests[0], "cached": cloth.coll.tests[1], "planeEarlyOut": cloth.coll.tests[2], "active": cloth.coll.tests[3]}}});
             let tm = std::time::Instant::now();
-            let (vm, rep) = metric_finish(&v, &inverse, &uv, &panel_faces, &pin, &full, margin, 240, threads);
+            let (vm, rep) = metric_finish(&v, &inverse, &uv, &panel_faces, &pin, &full, margin, 240, threads, if o.finish_tail > 0 { Some((o.finish_tail, JOINT_TOLERANCE_M)) } else { None });
             t_metric += tm.elapsed().as_secs_f64();
             v = vm;
             metric = rep;
@@ -1050,7 +1219,52 @@ fn run_op(ctx: &mut Ctx, a: &Args) -> Result<Value> {
         .unwrap_or(if exact { 4 } else { std::thread::available_parallelism().map(|n| n.get() / 2).unwrap_or(8).clamp(4, 16) })
         .max(1);
     THREADS.store(threads, Ordering::Relaxed);
-    let o = DrapeOptions { exact, frames: a.opt_num("frames").map(|f| f.max(1.0) as usize), threads, blender_threads: a.int("blender_threads").max(1) as usize };
+    let b52 = a.bool("blender52");
+    let mut o = if b52 {
+        DrapeOptions::blender52(exact, None, threads, 4)
+    } else {
+        DrapeOptions::fixed(exact, threads)
+    };
+    o.frames = a.opt_num("frames").map(|f| f.max(1.0) as usize);
+    o.blender_threads = a.int("blender_threads").max(1) as usize;
+    if let Some(r) = a.opt_str("rest") {
+        o.rest_pattern = match r.as_str() {
+            "pattern" => true,
+            "arranged" => false,
+            x => return Err(Error::msg(format!("drape: rest '{x}' is not 'pattern' or 'arranged'"))),
+        };
+    }
+    if let Some(v) = a.raw("settle").as_bool() {
+        o.settle = v;
+    }
+    o.max_frames = a.int("max_frames").max(1) as usize;
+    if let Some(v) = a.opt_num("max_displacement_m") {
+        o.max_displacement = v;
+    }
+    if let Some(f) = a.opt_str("finish") {
+        o.finish_tail = match f.as_str() {
+            "joint" => a.int("finish_rounds").max(1) as usize,
+            "drape.py" => 0,
+            x => return Err(Error::msg(format!("drape: finish '{x}' is not 'joint' or 'drape.py'"))),
+        };
+    } else if !b52 {
+        o.finish_tail = a.int("finish_rounds").max(1) as usize;
+    }
+    let tuning = a.raw("settle_tuning");
+    if !tuning.is_null() {
+        let t = tuning.as_object().ok_or_else(|| Error::msg("drape: settle_tuning must be an object"))?;
+        for (k, v) in t {
+            let x = v.as_f64().ok_or_else(|| Error::msg(format!("drape: settle_tuning.{k} must be a number")))?.max(0.0);
+            match k.as_str() {
+                "contact_frame" => o.settle_contact_frame = x as usize,
+                "air_damping" => o.settle_air_damping = x as f32,
+                "ramp_frames" => o.damping_ramp_frames = (x as usize).max(1),
+                "mu" => o.settle_mu = x as f32,
+                "repulse_scale" => o.settle_repulse_scale = x as f32,
+                _ => return Err(Error::msg(format!("drape: settle_tuning has no key '{k}' (contact_frame, air_damping, ramp_frames, mu, repulse_scale)"))),
+            }
+        }
+    }
     let r = run_job(&job, &o).map_err(Error::msg)?;
     let out = match a.opt_str("output_npz") {
         Some(p) => ctx.path(&p),
@@ -1081,7 +1295,7 @@ fn run_op(ctx: &mut Ctx, a: &Args) -> Result<Value> {
                 .map(|(k, g)| {
                     let conv = g["convergence"].as_array();
                     let last = conv.and_then(|c| c.last()).cloned().unwrap_or(Value::Null);
-                    json!({"garment": k, "simulated": g["simulated"], "vertices": g["vertices"], "settled": g["settled"],
+                    json!({"garment": k, "simulated": g["simulated"], "vertices": g["vertices"], "settled": g["settled"], "settled_frame": g["settledFrame"], "frames": g["frames"], "rest": g["restShape"],
                         "last_step_max_m": last["maxStepM"], "last_step_p95_m": last["p95StepM"], "max_displacement_m": g["maxDisplacementM"],
                         "strain_after": g["metricFinish"]["strainAfter"], "pre_clearance": g["preClearance"], "post_clearance": g["postClearance"],
                         "check": r.check[k]})
@@ -1104,4 +1318,75 @@ fn process_cpu_s() -> Option<f64> {
     let ut: f64 = f.get(11)?.parse().ok()?;
     let stt: f64 = f.get(12)?.parse().ok()?;
     Some((ut + stt) / 100.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type Case = (Surface, Vec<D3>, Vec<[f64; 2]>, Vec<[usize; 3]>);
+
+    /// A flat body plane (y = 0, normal +Y) and a 7x7 cloth grid 2 mm above it, stretched 10% along X.
+    fn plane_and_grid() -> Case {
+        let body = Surface::new(&[[-1.0, 0.0, -1.0], [-1.0, 0.0, 1.0], [1.0, 0.0, 1.0], [1.0, 0.0, -1.0]], vec![[0, 1, 2], [0, 2, 3]]);
+        let (n, h) = (7usize, 0.02f64);
+        let mut pos = vec![];
+        let mut uv = vec![];
+        for j in 0..n {
+            for i in 0..n {
+                let (u, w) = (i as f64 * h, j as f64 * h);
+                uv.push([u, w]);
+                pos.push([u * 1.1, 0.002 + 0.001 * ((i + j) % 2) as f64, w]);
+            }
+        }
+        let mut faces = vec![];
+        for j in 0..n - 1 {
+            for i in 0..n - 1 {
+                let a = j * n + i;
+                faces.push([a, a + 1, a + n + 1]);
+                faces.push([a, a + n + 1, a + n]);
+            }
+        }
+        (body, pos, uv, faces)
+    }
+
+    #[test]
+    fn joint_finish_ends_on_projection_inside_the_tolerance() {
+        let (body, pos, uv, faces) = plane_and_grid();
+        let inverse: Vec<usize> = (0..pos.len()).collect();
+        let pins = vec![0.0; pos.len()];
+        let margin = 0.004;
+        let (v, rep) = metric_finish(&pos, &inverse, &uv, &faces, &pins, &body, margin, 240, 2, Some((50, 0.0002)));
+        let joint = &rep["joint"];
+        assert_eq!(joint["converged"], json!(true), "{joint}");
+        assert!(joint["lastMaxPushM"].as_f64().unwrap() < 0.0002);
+        // the last push is smaller than the tolerance: no vertex is more than the tolerance inside the margin
+        for p in &v {
+            assert!(p[1] > margin - 0.0002 - 1e-9, "{p:?}");
+        }
+        let (b, a) = (rep["strainBefore"]["max"].as_f64().unwrap(), rep["strainAfter"]["max"].as_f64().unwrap());
+        assert!(b > 1.09 && a < 1.01, "strain max before {b} after {a}");
+    }
+
+    #[test]
+    fn drape_py_finish_ends_with_a_push() {
+        let (body, pos, uv, faces) = plane_and_grid();
+        let inverse: Vec<usize> = (0..pos.len()).collect();
+        let pins = vec![0.0; pos.len()];
+        let (v, rep) = metric_finish(&pos, &inverse, &uv, &faces, &pins, &body, 0.004, 240, 2, None);
+        assert!(rep["joint"].is_null());
+        for p in &v {
+            assert!(p[1] >= 0.004 - 1e-6, "{p:?}");
+        }
+    }
+
+    #[test]
+    fn option_sets() {
+        let old = DrapeOptions::blender52(true, Some(32), 4, 4);
+        assert!(!old.rest_pattern && !old.settle && old.finish_tail == 0 && old.settle_contact_frame == 0);
+        assert_eq!(old.settle_air_damping, 2.0);
+        let new = DrapeOptions::fixed(false, 4);
+        assert!(new.rest_pattern && new.settle && new.finish_tail > 0);
+        assert!(new.settle_contact_frame >= 9 && new.max_frames >= 120);
+    }
 }
