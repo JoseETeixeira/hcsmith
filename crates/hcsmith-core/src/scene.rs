@@ -48,6 +48,19 @@ pub struct Instance {
 pub struct Scene {
     pub data: GltfData,
     pub source: Option<PathBuf>,
+    /// Source data of a non-glTF import (OBJ, PLY): see `ImportCache`.
+    pub import_cache: ImportCache,
+}
+
+/// Data of a non-glTF import that glTF cannot hold: the source mesh topology (glTF splits vertices at
+/// UV and normal seams) and the Blender object values (location, Euler rotation, scale). The format
+/// exporters use an entry only while its key is equal: a key is a hash of the glTF mesh data or of the
+/// node transform, so an op that changes the mesh or the transform makes the exporter read glTF again.
+#[derive(Clone, Debug, Default)]
+pub struct ImportCache {
+    pub meshes: Vec<(u64, crate::topomesh::TopoMesh)>,
+    /// (node transform key, Blender object values: location, XYZ Euler, scale).
+    pub objects: Vec<(u64, [[f32; 3]; 3])>,
 }
 
 fn arr<'a>(doc: &'a Value, key: &str) -> &'a [Value] {
@@ -61,7 +74,7 @@ impl Scene {
             "scene": 0,
             "scenes": [{"name": "Scene", "nodes": []}],
         });
-        Scene { data: GltfData { doc, accessors: vec![], images: vec![], warnings: vec![] }, source: None }
+        Scene { data: GltfData { doc, accessors: vec![], images: vec![], warnings: vec![] }, source: None, import_cache: ImportCache::default() }
     }
 
     pub fn load(path: &Path) -> Result<Scene> {
@@ -70,7 +83,53 @@ impl Scene {
         if !doc.contains_key("scenes") {
             doc.insert("scenes".into(), json!([{"nodes": []}]));
         }
-        Ok(Scene { data, source: Some(path.to_path_buf()) })
+        Ok(Scene { data, source: Some(path.to_path_buf()), import_cache: ImportCache::default() })
+    }
+
+    /// Hash of the glTF data of a mesh: the primitives JSON and the bytes of each accessor that they use.
+    pub fn mesh_key(&self, mesh: usize) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        let prims = self.meshes().get(mesh).and_then(|m| m.get("primitives")).cloned().unwrap_or(Value::Null);
+        prims.to_string().hash(&mut h);
+        let mut acc = Vec::new();
+        for p in prims.as_array().into_iter().flatten() {
+            acc.extend(p.get("attributes").and_then(|a| a.as_object()).into_iter().flat_map(|a| a.values()).filter_map(|v| v.as_u64()));
+            acc.extend(p.get("indices").and_then(|v| v.as_u64()));
+            for t in p.get("targets").and_then(|v| v.as_array()).into_iter().flatten() {
+                acc.extend(t.as_object().into_iter().flat_map(|a| a.values()).filter_map(|v| v.as_u64()));
+            }
+        }
+        for a in acc {
+            if let Some(x) = self.data.accessors.get(a as usize) {
+                (x.component_type, &x.ty, x.count, &x.data).hash(&mut h);
+            }
+        }
+        h.finish()
+    }
+
+    /// Hash of the local transform JSON of a node.
+    pub fn node_key(&self, node: usize) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        if let Some(n) = self.nodes().get(node) {
+            for k in ["translation", "rotation", "scale", "matrix"] {
+                n.get(k).map(|v| v.to_string()).hash(&mut h);
+            }
+        }
+        h.finish()
+    }
+
+    /// The source mesh of an import, if the glTF mesh did not change since the import.
+    pub fn source_mesh(&self, mesh: usize) -> Option<&crate::topomesh::TopoMesh> {
+        let k = self.mesh_key(mesh);
+        self.import_cache.meshes.iter().find(|(key, _)| *key == k).map(|(_, m)| m)
+    }
+
+    /// The Blender object values of an import, if the node transform did not change since the import.
+    pub fn source_object(&self, node: usize) -> Option<[[f32; 3]; 3]> {
+        let k = self.node_key(node);
+        self.import_cache.objects.iter().find(|(key, _)| *key == k).map(|(_, v)| *v)
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {

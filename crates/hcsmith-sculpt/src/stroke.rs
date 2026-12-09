@@ -8,7 +8,7 @@ use crate::sculpt::{Dab, Sculptor};
 use glam::{DMat4, DVec3};
 use hcsmith_core::bvh::Bvh;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct StrokeInput {
     /// Path points, object local Z-up.
     pub path: Vec<DVec3>,
@@ -20,11 +20,37 @@ pub struct StrokeInput {
     pub view_dir: Option<DVec3>,
     pub symm: u8,
     pub lock: [bool; 3],
+    /// hcsmith, not Blender: pressure gain along the path, (arc length fraction 0..1, gain), sorted by the
+    /// fraction; linear between the knots. Empty = gain 1.
+    pub gain: Vec<(f64, f64)>,
+    /// hcsmith, not Blender: equal dab spacing (not more than the asked spacing) so that the last dab is on the
+    /// path end (Blender 5.2 space stroke stops at the last full spacing and has no end dab).
+    pub end_dab: bool,
+    /// hcsmith, not Blender (with `end_dab`): pressure gain of one more dab with half the radius on the path
+    /// start (after the first dab) and on the path end (after the last dab); 0 = no dab.
+    pub end_small: [f64; 2],
+}
+
+/// Radius factor of the `end_small` dabs.
+pub const END_SMALL_RADIUS: f64 = 0.5;
+
+/// Gain at the arc length fraction `u` (linear between the knots, constant past the ends).
+pub fn gain_at(g: &[(f64, f64)], u: f64) -> f64 {
+    match g.iter().position(|k| k.0 >= u) {
+        None => g.last().map(|k| k.1).unwrap_or(1.0),
+        Some(0) => g[0].1,
+        Some(i) => {
+            let (a, b) = (g[i - 1], g[i]);
+            if b.0 > a.0 { a.1 + (b.1 - a.1) * (u - a.0) / (b.0 - a.0) } else { b.1 }
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct StrokeResult {
     pub dabs: Vec<Dab>,
+    /// Arc length fraction (0..1) of each dab along the projected path (0 for a one point path).
+    pub dab_u: Vec<f64>,
     /// Grab target per dab (grab brush only; else the dab location).
     pub grab_targets: Vec<DVec3>,
     pub overlap: f64,
@@ -104,6 +130,7 @@ pub fn run_stroke(m: &mut SculptMesh, brush: &Brush, input: &StrokeInput) -> Str
         // DOTS stroke: one step per path point; the first point is the grab start on the surface,
         // the next points are free 3D targets (not projected).
         let (start, n0) = project(sc.m, &bvh, input.path[0]);
+        res.dab_u = vec![0.0; input.path.len()];
         for (i, &target) in input.path.iter().enumerate() {
             let dab = Dab { location: start, pressure: interp(&input.pressure, i, 0.0), radius: interp(&input.radius, i, 0.0), view_normal: view(n0, input.view_dir) };
             let g = if i == 0 { start } else { target };
@@ -139,10 +166,49 @@ pub fn run_stroke(m: &mut SculptMesh, brush: &Brush, input: &StrokeInput) -> Str
             }
         }
     }
-    for &(s, t) in &points {
+    // arc length of the projected path at each point
+    let mut cum = vec![0.0; proj.len().max(1)];
+    for s in 1..proj.len() {
+        cum[s] = cum[s - 1] + (proj[s] - proj[s - 1]).length();
+    }
+    let total = *cum.last().unwrap();
+    let u_of = |s: usize, t: f64| -> f64 {
+        if total <= 0.0 || proj.len() < 2 {
+            return 0.0;
+        }
+        let len = (proj[(s + 1).min(proj.len() - 1)] - proj[s]).length();
+        ((cum[s] + t * len) / total).clamp(0.0, 1.0)
+    };
+    if input.end_dab && total > 0.0 {
+        // equal spacing from the smallest radius: n intervals, a dab on each end
+        let rmin = input.radius.iter().cloned().fold(f64::INFINITY, f64::min);
+        let n = (total / (2.0 * rmin * brush.spacing_pct / 100.0).max(1e-9)).ceil().max(1.0) as usize;
+        points.clear();
+        for k in 0..=n {
+            let a = total * k as f64 / n as f64;
+            let s = (0..proj.len() - 1).find(|&i| cum[i + 1] >= a && cum[i + 1] > cum[i]).unwrap_or(proj.len() - 2);
+            let len = cum[s + 1] - cum[s];
+            points.push((s, if len > 0.0 { ((a - cum[s]) / len).clamp(0.0, 1.0) } else { 0.0 }));
+        }
+    }
+    // (segment, t, radius factor, gain of a small end dab)
+    let mut steps: Vec<(usize, f64, f64, Option<f64>)> = points.iter().map(|&(s, t)| (s, t, 1.0, None)).collect();
+    if input.end_dab && total > 0.0 {
+        let last = *points.last().unwrap();
+        if input.end_small[1] > 0.0 {
+            steps.push((last.0, last.1, END_SMALL_RADIUS, Some(input.end_small[1])));
+        }
+        if input.end_small[0] > 0.0 {
+            steps.insert(1.min(steps.len()), (0, 0.0, END_SMALL_RADIUS, Some(input.end_small[0])));
+        }
+    }
+    for &(s, t, rf, small) in &steps {
         let p = if proj.len() > 1 { proj[s] + (proj[(s + 1).min(proj.len() - 1)] - proj[s]) * t } else { proj[0] };
         let (q, n) = project(sc.m, &bvh, p);
-        let dab = Dab { location: q, pressure: interp(&input.pressure, s, t), radius: interp(&input.radius, s, t), view_normal: view(n, input.view_dir) };
+        let u = u_of(s, t);
+        let g = small.unwrap_or_else(|| if input.gain.is_empty() { 1.0 } else { gain_at(&input.gain, u) });
+        let dab = Dab { location: q, pressure: interp(&input.pressure, s, t) * g, radius: interp(&input.radius, s, t) * rf, view_normal: view(n, input.view_dir) };
+        res.dab_u.push(u);
         sc.step(&dab, q, overlap);
         res.dabs.push(dab);
         res.grab_targets.push(q);

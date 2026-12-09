@@ -5,11 +5,14 @@ use serde_json::{Value, json};
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 
+#[cfg(feature = "py")]
+mod py;
+
 const USAGE: &str = "hcsmith — headless 3D tool for agents (never opens a window)
 
 usage:
-  hcsmith spec                 print the complete agent doc (units, axes, every op, examples)
-  hcsmith spec GROUP...        core doc plus these plugin groups only (core, cloth, bake, sculpt; all = everything)
+  hcsmith spec                 print the default agent doc (units, axes, core, cloth, bake, sculpt ops, examples)
+  hcsmith spec GROUP...        core doc plus these groups only (cloth bake sculpt rig uv surface parts; all = everything)
   hcsmith run SCRIPT.json      run a JSON op list; prints one JSON line per op (use - for stdin)
   hcsmith run -e 'JSON'        run ops given inline (one op object or a list)
       --keep-going             do not stop at the first failed op
@@ -17,6 +20,7 @@ usage:
   hcsmith mcp                  MCP server on stdio (one tool per op, plus run and spec)
   hcsmith ops                  list op names
   hcsmith --version
+  (with the `py` feature, see `hcsmith py`)
 ";
 
 fn parse_ops(v: Value) -> Result<Vec<Value>, String> {
@@ -35,6 +39,10 @@ fn parse_ops(v: Value) -> Result<Vec<Value>, String> {
 fn registry() -> hcsmith_core::ops::Registry {
     #[allow(unused_mut)]
     let mut reg = hcsmith_core::registry();
+    // Format and image crates (lanes M4-A, M4-B, M4-C).
+    hcsmith_image::register(&mut reg);
+    hcsmith_fbx::register(&mut reg);
+    hcsmith_formats::register(&mut reg);
     #[cfg(feature = "cloth")]
     hcsmith_cloth::register(&mut reg);
     #[cfg(feature = "bake")]
@@ -57,35 +65,53 @@ fn notes() -> Vec<(&'static str, &'static str)> {
     notes
 }
 
-/// Plugin groups (not in the core registry), in registry order.
+/// The groups of `hcsmith spec core`: the core registry groups without `spec::EXTENDED_GROUPS`.
+fn core_groups() -> Vec<&'static str> {
+    hcsmith_core::spec::groups(&hcsmith_core::registry()).into_iter().filter(|g| !hcsmith_core::spec::EXTENDED_GROUPS.contains(g)).collect()
+}
+
+/// Plugin groups (not in the core doc: plugin crates and the extended core groups), in doc order.
 fn plugin_groups(reg: &hcsmith_core::ops::Registry) -> Vec<&'static str> {
-    let core = hcsmith_core::spec::groups(&hcsmith_core::registry());
+    let core = core_groups();
     hcsmith_core::spec::groups(reg).into_iter().filter(|g| !core.contains(g)).collect()
 }
 
-/// The agent doc. `groups` empty or ["all"] = every group; else the core (conventions, core ops, examples)
-/// plus the named plugin groups. Core group names and "core" add nothing (the core is always there).
+/// The agent doc. `groups` empty = the default doc: the core (conventions, core ops, examples) plus the plugin groups
+/// that are not in `spec::EXTENDED_GROUPS`; its preface names each extended group with its ops. ["all"] = every group.
+/// Else the core plus the named groups. Core group names and "core" add nothing (the core is always there).
 fn spec_for(groups: &[String]) -> Result<String, String> {
     let reg = registry();
     let notes = notes();
     let plugins = plugin_groups(&reg);
-    let core = hcsmith_core::spec::groups(&hcsmith_core::registry());
-    let all = groups.is_empty() || groups.iter().any(|g| g == "all");
+    let core = core_groups();
+    let ext = |g: &str| hcsmith_core::spec::EXTENDED_GROUPS.contains(&g);
+    let all = groups.iter().any(|g| g == "all");
+    let default = groups.is_empty();
     for g in groups {
         if g != "all" && g != "core" && !plugins.contains(&g.as_str()) && !core.contains(&g.as_str()) {
             let valid: Vec<&str> = ["all", "core"].into_iter().chain(plugins.iter().copied()).collect();
             return Err(format!("unknown spec group '{g}'. Valid: {} (the core ops and conventions are always in the doc)", valid.join(", ")));
         }
     }
-    let wanted = |g: &str| all || core.contains(&g) || groups.iter().any(|x| x == g);
+    let wanted = |g: &str| all || core.contains(&g) || (default && !ext(g)) || groups.iter().any(|x| x == g);
     let size = |inc: &dyn Fn(&str) -> bool| hcsmith_core::spec::spec_text_select(&reg, &notes, inc, "").len();
     let k = |n: usize| format!("{:.1}k", n as f64 / 1000.0);
     let core_len = size(&|g| core.contains(&g));
-    let parts: Vec<String> = plugins.iter().map(|p| format!("`{p}` +{}", k(size(&|g| core.contains(&g) || g == *p) - core_len))).collect();
-    let preface = if all {
+    let ops_of = |p: &str| hcsmith_core::spec::group_ops(&reg, p).join(" ");
+    let parts: Vec<String> = plugins.iter().map(|p| format!("`{p}` +{} ({})", k(size(&|g| core.contains(&g) || g == *p) - core_len), ops_of(p))).collect();
+    let preface = if default {
+        let shown: Vec<&str> = plugins.iter().copied().filter(|p| !ext(p)).collect();
+        let extended: Vec<String> = plugins.iter().copied().filter(|p| ext(p)).map(|p| format!("`{p}` ({})", ops_of(p))).collect();
         format!(
-            "Size: this full doc is about {} chars. To read less: `hcsmith spec core` = conventions, core ops and examples ({} chars); \
-`hcsmith spec <group>...` = core plus those groups: {}. MCP: tool `spec` with `groups`.",
+            "Default doc: the core and the groups {}. Extended groups are not in it; read one with `hcsmith spec <group>` \
+(MCP: tool `spec` with `groups`) before you use its ops: {}. `hcsmith spec all`: every group.",
+            shown.join(", "),
+            extended.join(", ")
+        )
+    } else if all {
+        format!(
+            "Full doc: about {} chars. To read less: `hcsmith spec core` (conventions, core ops, examples: {} chars) or \
+`hcsmith spec <group>...` (core + groups): {}. MCP: tool `spec` with `groups`.",
             k(size(&|_| true)),
             k(core_len),
             parts.join(", ")
@@ -93,9 +119,9 @@ fn spec_for(groups: &[String]) -> Result<String, String> {
     } else {
         let named: Vec<&str> = plugins.iter().copied().filter(|p| wanted(p)).collect();
         format!(
-            "This doc has the core{}. Other groups: {}. `hcsmith spec` (no group) prints all groups.",
+            "This doc has the core{}. Other groups: {}. `hcsmith spec all` prints all groups.",
             if named.is_empty() { String::new() } else { format!(" and the group(s) {}", named.join(", ")) },
-            plugins.iter().copied().filter(|p| !wanted(p)).collect::<Vec<_>>().join(", ")
+            plugins.iter().copied().filter(|p| !wanted(p)).map(|p| format!("{p} ({})", ops_of(p))).collect::<Vec<_>>().join(", ")
         )
     };
     Ok(hcsmith_core::spec::spec_text_select(&reg, &notes, &wanted, &preface))
@@ -105,6 +131,19 @@ fn spec_for(groups: &[String]) -> Result<String, String> {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = match args.first().map(|s| s.as_str()) {
+        #[cfg(feature = "py")]
+        Some("py") => py::cmd_py(&args[1..]),
+        #[cfg(feature = "py")]
+        Some("spec") if args.get(1).map(|s| s == "py").unwrap_or(false) => match py::spec_py() {
+            Ok(t) => {
+                print!("{t}");
+                0
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                1
+            }
+        },
         Some("spec") => match spec_for(&args[1..]) {
             Ok(t) => {
                 print!("{t}");
@@ -128,10 +167,12 @@ fn main() {
         Some("mcp") => cmd_mcp(),
         Some("help") | Some("--help") | Some("-h") | None => {
             print!("{USAGE}");
+            #[cfg(feature = "py")]
+            print!("{}", py::USAGE);
             0
         }
         Some(x) => {
-            eprintln!("unknown command '{x}'. Valid: spec, run, inspect, mcp, ops, --version\n\n{USAGE}");
+            eprintln!("unknown command '{x}'. Valid: spec, run, inspect, mcp, ops, py, --version\n\n{USAGE}");
             2
         }
     };
@@ -260,7 +301,7 @@ fn cmd_mcp() -> i32 {
             "ping" => Ok(json!({})),
             "tools/list" => {
                 let mut tools = vec![
-                    json!({"name": "spec", "description": "The hcsmith agent doc: conventions, ops, examples. Read it first. No groups = every group; groups = the core plus those plugin groups.", "inputSchema": {"type": "object", "properties": {"groups": {"type": "array", "items": {"type": "string"}, "description": "for example [\"core\"] or [\"bake\"]; default: all groups"}}}}),
+                    json!({"name": "spec", "description": "The hcsmith agent doc: conventions, ops, examples. Read it first. No groups = the default doc (core, cloth, bake, sculpt; it names the ops of the extended groups); [\"all\"] = every group; groups = the core plus those groups.", "inputSchema": {"type": "object", "properties": {"groups": {"type": "array", "items": {"type": "string"}, "description": "for example [\"core\"], [\"bake\"] or [\"rig\", \"uv\"] (groups: core, cloth, bake, sculpt, rig, uv, surface, parts); default: the default doc"}}}}),
                     json!({"name": "run", "description": "Run a list of ops in order (each {\"op\": name, ...}). Returns one result line per op.", "inputSchema": {"type": "object", "properties": {"ops": {"type": "array", "items": {"type": "object"}}, "keep_going": {"type": "boolean"}}, "required": ["ops"]}}),
                 ];
                 for o in &reg.ops {

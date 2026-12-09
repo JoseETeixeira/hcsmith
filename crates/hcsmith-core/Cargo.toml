@@ -13,3 +13,7 @@ meshopt.workspace = true
 boolmesh.workspace = true
 image.workspace = true
 base64.workspace = true
+flate2 = "1"
+
+[build-dependencies]
+cc = "1"

@@ -10,9 +10,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: System libraries (hcsmith-image links libjpeg and libwebp)
+        run: sudo apt-get update && sudo apt-get install -y libjpeg-dev libwebp-dev
+      - uses: actions/setup-python@v5
+        id: py
+        with:
+          python-version: "3.14"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build
+        # The `py` feature embeds CPython 3.14 (pyo3 auto-initialize links libpython3.14).
+        env:
+          PYO3_PYTHON: ${{ steps.py.outputs.python-path }}
         run: cargo build --release --workspace --locked
+      - name: Check (core ops only)
+        run: cargo check -p hcsmith-cli --no-default-features --locked
       - name: Test (private-data tests skip)
+        env:
+          PYO3_PYTHON: ${{ steps.py.outputs.python-path }}
         run: cargo test --release --workspace --locked

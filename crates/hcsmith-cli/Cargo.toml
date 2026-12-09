@@ -11,17 +11,24 @@ path = "src/main.rs"
 [features]
 # Plugin crates whose members asked for registration (tool-notes/CORE_REQUESTS_ANSWERS.md).
 # `--no-default-features` builds the CLI with the core ops only.
-default = ["cloth", "bake", "sculpt"]
-cloth = ["dep:hcsmith-cloth"]
-bake = ["dep:hcsmith-bake"]
-sculpt = ["dep:hcsmith-sculpt"]
+# `py`: `hcsmith py` and `hcsmith spec py` (embeds CPython 3.14; links libpython3.14).
+default = ["cloth", "bake", "sculpt", "py"]
+cloth = ["dep:hcsmith-cloth", "hcsmith-py?/cloth"]
+bake = ["dep:hcsmith-bake", "hcsmith-py?/bake"]
+sculpt = ["dep:hcsmith-sculpt", "hcsmith-py?/sculpt"]
+py = ["dep:hcsmith-py", "dep:pyo3", "pyo3/auto-initialize"]
 
 [dependencies]
+hcsmith-image = { path = "../hcsmith-image" }
+hcsmith-fbx = { path = "../hcsmith-fbx" }
+hcsmith-formats = { path = "../hcsmith-formats" }
 hcsmith-core.workspace = true
 hcsmith-cloth = { path = "../hcsmith-cloth", optional = true }
 hcsmith-bake = { path = "../hcsmith-bake", optional = true }
 hcsmith-sculpt = { path = "../hcsmith-sculpt", optional = true }
 serde_json.workspace = true
+hcsmith-py = { path = "../hcsmith-py", optional = true }
+pyo3 = { workspace = true, optional = true }
 
 [dev-dependencies]
 glam.workspace = true

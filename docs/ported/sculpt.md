@@ -60,6 +60,19 @@ The crate `crates/hcsmith-sculpt` is GPL-3.0-or-later (repository licence; the B
 region) and `smooth_mode` "fit". These controls call the ported kernels and do not change them (numpy reference
 parity: 108 of 108 cases, max 1.7e-16 m).
 
+Sculpt round 3 (hcsmith code, not Blender):
+- `src/control.rs` path measure: with 2 or more path points, `target_displacement_m` measures the displaced surface
+  at a path sample every radius / 8 and reports min, mean and max along the path. Blender 5.2 `paint_space_stroke`
+  stops at the last full spacing and has no end dab, so the ends get about half depth. The controller spaces the
+  dabs equally with a dab on each end (`StrokeInput::end_dab`), a pressure gain along the path (`gain`) and a dab
+  with half the radius on each end (`end_small`; not for brushes that use the stroke direction). The gains come
+  from a falloff model (non-negative least squares) and then from the measured depths.
+- `src/control.rs` smooth "fit" with a noise target: one move toward the fitted surface; the factor scale is
+  bisected until the noise RMS is the asked value.
+- `src/displace.rs` `sculpt_displace`: one exact move per vertex along its normal (`displacement_m`) or toward a
+  reference surface (`to_surface`: "fit" or another object), with the curve and hardness of `src/brush.rs`.
+These additions do not change the kernels: without the new fields, `run_stroke` spaces the dabs as before.
+
 Parity runner: `crates/hcsmith-sculpt/tests/ref/parity.py` (Rust `examples/ref_dump` against the numpy reference
 `tests/ref/sculpt_ref.py`; meshes in `testdata/sculpt`, the tripo case from `HCSMITH_PRIVATE_TESTDATA`, else
 `~/.local/share/hcsmith/private-testdata`). 2026-12-08: 108 of 108 cases pass, max 1.7e-16 m.

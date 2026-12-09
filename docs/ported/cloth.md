@@ -16,6 +16,9 @@ Member: cloth. Date: 2026-12-08. Each Rust function keeps the Blender name in it
 | crates/hcsmith-cloth/src/cloth.rs (`Cloth::new`) | source/blender/makesrna/intern/rna_cloth.cc | rna_ClothSettings_tension/compression/shear/bending_set (round 2): a base stiffness above its max sets the max to the base value |
 | crates/hcsmith-cloth/src/collision.rs (`addmul2_d`, `madd2`) | source/blender/blenkernel/BKE_cloth.hh | VECADDMUL macro without parentheses (round 2): v += (a * w) * s, not a * (w * s) |
 
+Licence: ported from the owner's game tools; relicensed GPL-3.0-or-later by the copyright owner, 2026-12-08. This applies to xpbd.rs, sdf.rs and the
+drape.py, metric_relax.py, cloth_constraints.py and body GLB ports in drape.rs (table below).
+
 Not ported from Blender (our code): crates/hcsmith-cloth/src/xpbd.rs and crates/hcsmith-cloth/src/sdf.rs are ports of our clothing studio
 game-project clothing_studio/web/app/live-worker.js. crates/hcsmith-cloth/src/op.rs is new.
 Not ported: hair springs, internal springs, pressure, collider motion (keyframed colliders; drape.py does not use them), shrink vertex group. Blender 5.2 ignores rest_shape_key on a Cloth modifier; the `drape` op has its own pattern rest (round 4).

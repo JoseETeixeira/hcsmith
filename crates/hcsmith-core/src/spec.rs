@@ -97,15 +97,35 @@ pub fn spec_text_with(reg: &Registry, notes: &[(&str, &str)]) -> String {
     spec_text_select(reg, notes, &|_| true, "")
 }
 
-/// Op groups of a registry in registration order.
+/// Ops that the doc lists in another group than their registry group (the op files stay as they are).
+pub const DOC_GROUP: &[(&str, &str)] = &[("uv_pack", "uv"), ("uv_layout", "uv"), ("atlas", "uv"), ("tube", "parts"), ("extend", "parts"), ("check", "parts")];
+
+/// Groups of the core registry that are not in `hcsmith spec core`: the doc prints them after all other
+/// groups, and front ends treat them like plugin groups (`hcsmith spec rig`). This keeps the core doc short.
+pub const EXTENDED_GROUPS: &[&str] = &["rig", "uv", "surface", "parts"];
+
+/// The doc group of an op: `DOC_GROUP`, else its registry group.
+pub fn doc_group(o: &crate::ops::OpSpec) -> &'static str {
+    DOC_GROUP.iter().find(|(n, _)| *n == o.name).map(|(_, g)| *g).unwrap_or(o.group)
+}
+
+/// Doc groups of a registry in registration order, with `EXTENDED_GROUPS` at the end.
 pub fn groups(reg: &Registry) -> Vec<&'static str> {
     let mut groups: Vec<&'static str> = Vec::new();
     for o in &reg.ops {
-        if !groups.contains(&o.group) {
-            groups.push(o.group);
+        let g = doc_group(o);
+        if !groups.contains(&g) {
+            groups.push(g);
         }
     }
-    groups
+    let (mut main, ext): (Vec<_>, Vec<_>) = groups.into_iter().partition(|g| !EXTENDED_GROUPS.contains(g));
+    main.extend(ext);
+    main
+}
+
+/// The op names of one doc group, in registration order.
+pub fn group_ops(reg: &Registry, group: &str) -> Vec<&'static str> {
+    reg.ops.iter().filter(|o| doc_group(o) == group).map(|o| o.name).collect()
 }
 
 /// As [`spec_text_with`], but only the groups for which `include(group)` is true. `preface` (if not empty)
@@ -118,7 +138,7 @@ pub fn spec_text_select(reg: &Registry, notes: &[(&str, &str)], include: &dyn Fn
     }
     for g in groups(reg).into_iter().filter(|g| include(g)) {
         s.push_str(&format!("\n### {g}\n"));
-        for o in reg.ops.iter().filter(|o| o.group == g) {
+        for o in reg.ops.iter().filter(|o| doc_group(o) == g) {
             s.push_str(&format!("\n**{}** — {}\n", o.name, o.doc));
             for p in &o.params {
                 let d = match &p.default {

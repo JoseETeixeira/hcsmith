@@ -21,6 +21,8 @@ pub mod passes;
 pub mod raster;
 pub mod tangent;
 pub mod tess;
+/// `texture_layers` op (Ucupaint port, lane M4b-C).
+pub mod texlayers;
 
 use cage::HighSet;
 use glam::Vec4;
@@ -624,5 +626,6 @@ pub fn register(reg: &mut Registry) {
         run: Arc::new(run_op),
     });
     project_op::register(reg);
+    texlayers::register(reg);
 }
 

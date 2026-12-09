@@ -46,7 +46,7 @@ fn sphere_mesh() -> SculptMesh {
 }
 
 fn stroke(path: &[DVec3], radius: f64, symm: u8) -> StrokeInput {
-    StrokeInput { path: path.to_vec(), pressure: vec![1.0], radius: vec![radius], view_dir: None, symm, lock: [false; 3] }
+    StrokeInput { path: path.to_vec(), pressure: vec![1.0], radius: vec![radius], view_dir: None, symm, lock: [false; 3], ..Default::default() }
 }
 
 fn brush(name: &str, strength: f64, subtract: bool) -> Brush {

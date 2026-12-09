@@ -1,0 +1,15 @@
+[package]
+name = "hcsmith-image"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "hcsmith image: images: load, save and pixels (8-bit and 16-bit, byte-equal to Blender)"
+build = "build.rs"
+
+[dependencies]
+hcsmith-core.workspace = true
+serde_json.workspace = true
+png = "0.18"
+
+[build-dependencies]
+cc = "1"

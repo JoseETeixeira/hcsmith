@@ -512,7 +512,7 @@ pub fn register_check(reg: &mut Registry) {
         "check",
         "Shells (connected parts) of objects and their contacts; use it before a union. Pairs nearer than gap_m: overlap (a union joins them), A inside B, touch (no overlap: a union is not watertight there) or gap (distance_m). groups = shells that overlap or touch (a union of 2 groups gives 2 shells); group_gaps = distance between groups. Each shell: tris, bbox, watertight, volume_m3, genus (through holes).",
         vec![
-            opt("objects", PType::StrList, json!("*"), "object name, glob with * or ? , or \"*\" for all objects"),
+            opt("objects", PType::StrList, json!("*"), crate::builtin::OBJ_DOC),
             opt("gap_m", PType::Num, json!(0.05), "metres"),
             opt("touch_m", PType::Num, json!(0.0001), "metres"),
         ],

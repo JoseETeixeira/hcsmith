@@ -45,7 +45,9 @@ Cycles files are Apache-2.0; each Rust function that ports one names the file in
 | `intern/cycles/kernel/light/sample.h:169,225` | `shadow_ray_smooth_surface_offset`, `shadow_ray_offset` | `CRATE/src/passes.rs` `smooth_surface_offset`, `ao_value` | shadow terminator geometry offset 0.1 (Blender default), self-triangle skip; t >= 0 is a hit (tmin 0, Embree `tnear <= t`) |
 | `intern/cycles/kernel/svm/image.h` + `util/color.h` | image lookup "Linear", sRGB to linear after interpolation | `CRATE/src/material.rs` `Materials::sample`, `srgb_to_linear` | |
 
-## Projection retexture (B3; tools of a game project, same copyright holder)
+## Projection retexture (B3; the owner's game tools)
+
+Licence: ported from the owner's game tools; relicensed GPL-3.0-or-later by the copyright owner, 2026-12-08.
 
 | Source | Function | Rust path | Note |
 |---|---|---|---|

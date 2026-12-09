@@ -1,0 +1,31 @@
+[package]
+name = "hcsmith-py"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "hcsmith Python API (module `hcsmith`): scene, topology mesh, mathutils-compatible math, ops"
+
+[lib]
+name = "hcsmith_py"
+crate-type = ["rlib", "cdylib"]
+
+[features]
+# Build a Python extension module (wheel): `cargo build -p hcsmith-py --features extension-module,abi3`.
+extension-module = ["pyo3/extension-module"]
+abi3 = ["pyo3/abi3-py313"]
+# Plugin op groups (the CLI turns them on).
+cloth = ["dep:hcsmith-cloth"]
+bake = ["dep:hcsmith-bake"]
+sculpt = ["dep:hcsmith-sculpt"]
+
+[dependencies]
+hcsmith-core.workspace = true
+hcsmith-image = { path = "../hcsmith-image" }
+hcsmith-fbx = { path = "../hcsmith-fbx" }
+hcsmith-formats = { path = "../hcsmith-formats" }
+hcsmith-cloth = { path = "../hcsmith-cloth", optional = true }
+hcsmith-bake = { path = "../hcsmith-bake", optional = true }
+hcsmith-sculpt = { path = "../hcsmith-sculpt", optional = true }
+pyo3 = { workspace = true }
+serde_json.workspace = true
+glam.workspace = true

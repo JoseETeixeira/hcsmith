@@ -21,11 +21,13 @@ Ops (`hcsmith ops` gives the full list):
 
 ## Build
 
-Requirements: a Rust toolchain with edition 2024 (Rust 1.85 or later). No system libraries are necessary.
+Requirements: a Rust toolchain with edition 2024 (Rust 1.85 or later), a C and C++ compiler, the development files of
+libjpeg and libwebp (Debian and Ubuntu: `libjpeg-dev libwebp-dev`), and Python 3.14 for the embedded Python API
+(feature `py`; set `PYO3_PYTHON` if `python3` is not 3.14).
 
 ```sh
 cargo build --release --locked -p hcsmith-cli
-# binary: target/release/hcsmith (features cloth, bake, sculpt)
+# binary: target/release/hcsmith (features cloth, bake, sculpt, py)
 # core ops only: add --no-default-features
 ```
 
@@ -46,16 +48,18 @@ symlink to it, and writes `~/.local/share/hcsmith/SPEC.md` (`hcsmith spec all`) 
 ![How it works: an AI agent calls hcsmith run or hcsmith mcp, the ops run, each op prints one JSON line, and the scene saves as GLB.](docs/media/how-it-works.gif)
 
 ```sh
-hcsmith spec                 # the complete agent doc (units, axes, every op, examples)
-hcsmith spec core sculpt     # core doc plus the named plugin groups
+hcsmith spec                 # the default agent doc (units, axes, core, cloth, bake and sculpt ops, examples)
+hcsmith spec parts rig       # core doc plus the named groups (the default doc names the extended groups)
+hcsmith spec all             # every group
 hcsmith run script.json      # a JSON op list; one JSON line for each op
 hcsmith run -e '{"op":"box","name":"b","size_m":[1,1,1]}'
 hcsmith inspect model.glb    # quality report
 hcsmith mcp                  # MCP server on stdio (one tool for each op, plus run and spec)
 ```
 
-An agent must read `hcsmith spec` first. The spec gives the units, the axes, every op with its parameters,
-and worked examples.
+An agent must read `hcsmith spec` first. The spec gives the units, the axes, the ops with their parameters,
+and worked examples. It names the ops of the extended groups (rig, uv, surface, parts); `hcsmith spec <group>`
+gives their text.
 
 ## MCP setup
 

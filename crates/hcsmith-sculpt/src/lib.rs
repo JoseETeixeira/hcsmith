@@ -4,6 +4,7 @@
 
 pub mod brush;
 pub mod control;
+pub mod displace;
 pub mod mesh;
 pub mod remesh;
 pub mod sculpt;
@@ -30,12 +31,15 @@ fn v6(v: DVec3) -> [f64; 3] {
 
 /// One node from the `object` parameter (exactly one object).
 fn one_object(ctx: &Ctx, a: &Args) -> Result<usize> {
-    let name = a.str("object");
-    let nodes = ctx.scene.select_objects(&name)?;
+    named_object(ctx, &a.op, &a.str("object"))
+}
+
+fn named_object(ctx: &Ctx, op: &str, name: &str) -> Result<usize> {
+    let nodes = ctx.scene.select_objects(name)?;
     match nodes.len() {
         1 => Ok(nodes[0]),
-        0 => Err(Error::msg(format!("op '{}': no object '{name}'. Objects: {}", a.op, ctx.scene.object_names().join(", ")))),
-        n => Err(Error::msg(format!("op '{}': '{name}' selects {n} objects; give one object name. Objects: {}", a.op, ctx.scene.object_names().join(", ")))),
+        0 => Err(Error::msg(format!("op '{op}': no object '{name}'. Objects: {}", ctx.scene.object_names().join(", ")))),
+        n => Err(Error::msg(format!("op '{op}': '{name}' selects {n} objects; give one object name. Objects: {}", ctx.scene.object_names().join(", ")))),
     }
 }
 
@@ -230,6 +234,7 @@ fn sculpt_stroke(ctx: &mut Ctx, a: &Args) -> Result<Value> {
         view_dir,
         symm,
         lock,
+        ..Default::default()
     };
     let repeat = a.int("repeat").max(1) as usize;
     let brush_name = a.str("brush");
@@ -285,6 +290,7 @@ fn sculpt_stroke(ctx: &mut Ctx, a: &Args) -> Result<Value> {
         regions,
         one_sided,
         measure_noise: brush.ty == BrushType::Smooth,
+        path_stats: TARGET_BRUSHES.contains(&brush_name.as_str()),
     };
     let rmax = radius_m.iter().cloned().fold(0.0, f64::max);
     if brush.ty == BrushType::Smooth && regions_w.as_ref().is_some_and(|rs| rs.iter().any(|(_, r, _)| rmax < 1.2 * r)) {
@@ -353,6 +359,7 @@ fn sculpt_stroke(ctx: &mut Ctx, a: &Args) -> Result<Value> {
         "mean_displacement_m": r6(if n_moved > 0 { sum_d / n_moved as f64 } else { 0.0 }),
         "max_outward_m": r6(max_out),
         "max_inward_m": r6(max_in),
+        "mean_signed_offset_m": r6(control::inner_mean_offset(&before, &before_n, &m.pos, ctl.regions.as_deref(), &input.path, input.radius.iter().cloned().fold(0.0, f64::max)).unwrap_or(0.0) * s),
         "bbox_before_m": [v6(DVec3::from(st0.bbox_min)), v6(DVec3::from(st0.bbox_max))],
         "bbox_after_m": [v6(DVec3::from(st1.bbox_min)), v6(DVec3::from(st1.bbox_max))],
         "ms": t0.elapsed().as_millis() as u64,
@@ -366,21 +373,44 @@ fn sculpt_stroke(ctx: &mut Ctx, a: &Args) -> Result<Value> {
     out["last_pass_strength"] = json!(r6(cr.last_strength));
     let dir_word = if brush.dir_in { "inward" } else { "outward" };
     out["peak_displacement_m"] = json!(r6(cr.peak * s));
+    // the displacement at the vertex nearest to each path sample (every radius_m / 8 along the path on the surface)
+    let along = cr.path.as_ref().filter(|p| p.samples >= 2);
+    if let Some(p) = along {
+        out["path_displacement"] = json!({"min_m": r6(p.min * s), "mean_m": r6(p.mean * s), "max_m": r6(p.max * s), "samples": p.samples,
+            "min_at_m": v6(to_world.transform_point3(p.min_at)), "gain_rounds": p.rounds,
+            "nearest_vertex": {"min_m": r6(p.vert_min * s), "mean_m": r6(p.vert_mean * s), "max_m": r6(p.vert_max * s)},
+            "measure": "the displaced surface at a path point every radius_m / 8 (nearest_vertex: at the vertex nearest to each point)"});
+    }
     if let Some(t) = target_disp {
-        let reached = cr.peak * s;
+        let tol_m = (t * tol_pct / 100.0).max(1e-6);
+        let note = cr.note.as_ref().map(|n| format!(" ({n})")).unwrap_or_default();
         let ok = cr.target_ok == Some(true);
-        out["target_displacement"] = json!({"asked_m": t, "reached_m": r6(reached), "direction": dir_word, "tolerance_m": r6((t * tol_pct / 100.0).max(1e-6)), "ok": ok});
-        if !ok {
-            failed.push(format!("target_displacement_m: asked {t} m, reached {:.6} m{}", reached, cr.note.as_ref().map(|n| format!(" ({n})")).unwrap_or_default()));
+        if let Some(p) = along {
+            // reached only when the whole path is in the tolerance
+            out["target_displacement"] = json!({"asked_m": t, "measure": "path min..max", "min_m": r6(p.min * s), "mean_m": r6(p.mean * s), "max_m": r6(p.max * s), "direction": dir_word, "tolerance_m": r6(tol_m), "ok": ok});
+            if !ok {
+                let word = if p.min * s < t - tol_m { "not reached" } else { "too deep" };
+                failed.push(format!("target_displacement_m {word}: asked {t} m, along the path min {:.6} mean {:.6} max {:.6} m{note}", p.min * s, p.mean * s, p.max * s));
+            }
+        } else {
+            let reached = cr.peak * s;
+            out["target_displacement"] = json!({"asked_m": t, "measure": "peak", "reached_m": r6(reached), "direction": dir_word, "tolerance_m": r6(tol_m), "ok": ok});
+            if !ok {
+                failed.push(format!("target_displacement_m: asked {t} m, reached {reached:.6} m{note}"));
+            }
         }
     }
     if let (Some(b0), Some(b1)) = (cr.noise_before, cr.noise_after) {
         let red = if b0 > 0.0 { 1.0 - b1 / b0 } else { 0.0 };
         let mut nj = json!({"rms_before_m": r6(b0 * s), "rms_after_m": r6(b1 * s), "reduction": (red * 1e4).round() / 1e4, "verts_measured": cr.noise_verts,
-            "measure": "RMS distance from a polynomial surface fitted to the start positions around the measured vertices"});
+            "measure": "RMS distance from a polynomial surface fitted to the start positions around the measured vertices (offset to their mean)"});
+        if let Some(c) = cr.fit_correction {
+            nj["fit_correction_m"] = json!(r6(c * s));
+        }
         if let Some(t) = target_noise {
             let ok = cr.noise_ok == Some(true);
             nj["asked_reduction"] = json!(t);
+            nj["asked_rms_m"] = json!(r6(cr.noise_asked.unwrap_or(b0 * (1.0 - t)) * s));
             nj["ok"] = json!(ok);
             if !ok {
                 failed.push(format!("target_noise_reduction: asked {t}, reached {:.4}{}", red, cr.note.as_ref().map(|n| format!(" ({n})")).unwrap_or_default()));
@@ -512,6 +542,7 @@ pub fn register(reg: &mut Registry) {
         ],
         run: Arc::new(sculpt_mask),
     });
+    displace::register(reg);
     remesh::register(reg);
     subdiv::register(reg);
 }

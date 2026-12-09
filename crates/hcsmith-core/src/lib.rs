@@ -3,14 +3,25 @@
 //! Storage is glTF 2.0 (Y-up). Op parameters and reports are Z-up metres (see `scene::axes`).
 //! The stable API for plugin crates is documented in `tool-notes/CORE_API.md`.
 
+pub mod action;
+pub mod addons;
+pub mod armature;
 pub mod bevel;
+pub mod bm;
+pub mod bmath;
 pub mod builtin;
 pub mod bvh;
 pub mod csgtools;
+pub mod delaunay;
+pub mod formats;
 pub mod gltf;
 pub mod holefill;
 pub mod inspect;
+pub mod kdopbvh;
+pub mod kdtree;
 pub mod mesh;
+pub mod polyfill;
+pub mod predicates;
 pub mod model;
 pub mod ops;
 pub mod reduce;
@@ -18,6 +29,9 @@ pub mod render;
 pub mod repair;
 pub mod rig;
 pub mod scene;
+pub mod shapekeys;
+pub mod sidecar;
+pub mod topomesh;
 pub mod spec;
 pub mod topo;
 pub mod uvunwrap;
@@ -58,5 +72,11 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub fn registry() -> ops::Registry {
     let mut r = ops::Registry::default();
     builtin::register(&mut r);
+    addons::register(&mut r);
+    sidecar::register(&mut r);
+    // M5 lanes: shape keys (M5-A), armatures (M5-B), actions (M5-C).
+    shapekeys::register(&mut r);
+    armature::register(&mut r);
+    action::register(&mut r);
     r
 }

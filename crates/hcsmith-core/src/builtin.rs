@@ -10,10 +10,27 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-const OBJ_DOC: &str = "object name, glob with * or ? , or \"*\" for all objects";
+pub(crate) const OBJ_DOC: &str = "name, glob (* ?) or list; \"*\" = all objects";
 
 pub(crate) fn op(name: &'static str, group: &'static str, doc: &'static str, params: Vec<crate::ops::Param>, f: impl Fn(&mut Ctx, &Args) -> Result<Value> + Send + Sync + 'static) -> OpSpec {
     OpSpec { name, group, doc, params, run: Arc::new(f) }
+}
+
+fn fmt_options() -> crate::ops::Param {
+    opt("options", PType::Any, json!({}), "options of .obj .ply .bvh .fbx: Blender operator names and defaults (wm.obj_import, import_anim.bvh, ...)")
+}
+
+/// Load any file of the format table into a new scene (glTF has no options).
+fn load_any(ctx: &mut Ctx, p: &std::path::Path, options: &Value) -> Result<Scene> {
+    if crate::formats::is_gltf(p) {
+        crate::formats::no_options(p, options)?;
+        return Scene::load(p);
+    }
+    let (scene, warnings) = crate::formats::import(p, options)?;
+    for w in warnings {
+        ctx.warn(w);
+    }
+    Ok(scene)
 }
 
 fn objects_p() -> crate::ops::Param {
@@ -85,7 +102,7 @@ fn add_solid(ctx: &mut Ctx, a: &Args, s: Solid) -> Result<Value> {
 }
 
 fn smooth_p() -> crate::ops::Param {
-    opt("smooth_angle_deg", PType::Num, json!(30.0), "shading: faces meeting at less than this angle look smooth (0 = flat)")
+    opt("smooth_angle_deg", PType::Num, json!(30.0), "smooth shading below this face angle (0 = flat)")
 }
 
 /// Z-up transform: scale, then rotate (X, then Y, then Z, degrees), then move, about `pivot`.
@@ -287,15 +304,23 @@ fn unweighted_skin_check(scene: &Scene, node: usize, apply: &str) -> Result<()> 
     Ok(())
 }
 
+/// `uv_unwrap` methods: charts, box, and the methods of `addons::xatlas::UV_METHODS` (lane M4b-B).
+fn uv_methods() -> &'static [&'static str] {
+    let mut v = vec!["charts", "box"];
+    v.extend_from_slice(crate::addons::xatlas::UV_METHODS);
+    Box::leak(v.into_boxed_slice())
+}
+
 pub fn register(reg: &mut Registry) {
     // ---------------------------------------------------------------- scene and files
     reg.add(op("new", "scene", "Start an empty scene.", vec![], |ctx, _| {
         ctx.scene = Scene::new();
         Ok(Value::Null)
     }));
-    reg.add(op("load", "scene", "Load a .glb or .gltf file (replaces the scene). All data that later ops do not touch is kept on save.", vec![req("path", PType::Str, "file path (.glb or .gltf)")], |ctx, a| {
+    reg.add(op("load", "scene", "Load a file (replaces the scene). .glb/.gltf: all data that later ops do not touch is kept on save. \
+.obj .ply .bvh .fbx: the Blender 5.2 importer ports (BVH: joint nodes + animation).", vec![req("path", PType::Str, "file path (.glb .gltf .obj .ply .bvh .fbx)"), fmt_options()], |ctx, a| {
         let p = ctx.path(&a.str("path"));
-        ctx.scene = Scene::load(&p)?;
+        ctx.scene = load_any(ctx, &p, a.raw("options"))?;
         let w = std::mem::take(&mut ctx.scene.data.warnings);
         for x in w {
             ctx.warn(x);
@@ -313,14 +338,15 @@ renamed_nodes and a warning. Garment re-skin (weights from a skinned garment ont
 file with objects = the garment (it gets .001 when the name is used), bind it (skin_of = the source garment), transfer_weights, delete the source \
 garment, rename.",
         vec![
-            req("path", PType::Str, "file path (.glb or .gltf)"),
+            req("path", PType::Str, "file path (.glb .gltf .obj .ply .bvh .fbx)"),
             opt("prefix", PType::Str, json!(""), "text before each appended name (empty keeps the names, so joints can match the scene joints)"),
             opt("objects", PType::Str, Value::Null, "only these objects of the file (name or glob); default: everything"),
             choice("joints", Some("reuse"), &["reuse", "rename"], "reuse = share the scene joints that have the same name and place; rename = add all joints (used names get .001)"),
+            fmt_options(),
         ],
         |ctx, a| {
             let p = ctx.path(&a.str("path"));
-            let mut other = Scene::load(&p)?;
+            let mut other = load_any(ctx, &p, a.raw("options"))?;
             for x in std::mem::take(&mut other.data.warnings) {
                 ctx.warn(x);
             }
@@ -333,9 +359,17 @@ garment, rename.",
             Ok(r)
         },
     ));
-    reg.add(op("save", "scene", "Save the scene as .glb (binary) or .gltf (+ .bin). glTF is Y-up; hcsmith converts from Z-up on its own.", vec![req("path", PType::Str, "output path (.glb or .gltf)")], |ctx, a| {
+    reg.add(op("save", "scene", "Save the scene as .glb (binary) or .gltf (+ .bin); glTF is Y-up, hcsmith converts from Z-up on its own. \
+.obj .ply: the visible mesh objects (Blender 5.2 exporter ports). .bvh: the armature of a BVH load (options.armature = another node). .fbx: exporter port.", vec![req("path", PType::Str, "output path (.glb .gltf .obj .ply .bvh .fbx)"), fmt_options()], |ctx, a| {
         let p = ctx.path(&a.str("path"));
-        ctx.scene.save(&p)?;
+        if crate::formats::is_gltf(&p) {
+            crate::formats::no_options(&p, a.raw("options"))?;
+            ctx.scene.save(&p)?;
+        } else {
+            for w in crate::formats::save(&ctx.scene, &p, a.raw("options"))? {
+                ctx.warn(w);
+            }
+        }
         Ok(json!({"path": p.display().to_string(), "bytes": std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0)}))
     }));
     reg.add(op("list", "scene", "List objects with triangles, size (Z-up metres) and materials.", vec![], |ctx, _| {
@@ -390,7 +424,7 @@ garment, rename.",
     ));
 
     // ---------------------------------------------------------------- repair
-    let weld_p = || opt("weld_m", PType::Num, json!(1e-5), "distance under which vertices count as one point (metres)");
+    let weld_p = || opt("weld_m", PType::Num, json!(1e-5), "vertices nearer than this are one point (metres)");
     crate::csgtools::register_check(reg);
     reg.add(op(
         "weld",
@@ -1235,7 +1269,7 @@ garment, rename.",
         "Make UV0 (replaces TEXCOORD_0). method=charts (default): charts split where the surface turns more than angle_deg, each chart flattened with LSCM (low stretch, no flips), packed into 0..1 without overlap, margin_px pixels apart at a size_px texture. method=box: cube projection in Z-up world axes, UV = metres / scale_m (tiling materials; islands overlap). Positions and triangles stay; vertices split only on UV seams.",
         vec![
             objects_p(),
-            choice("method", Some("charts"), &["charts", "box"], "unwrap method"),
+            choice("method", Some("charts"), uv_methods(), "unwrap method"),
             opt("angle_deg", PType::Num, json!(66.0), "charts: largest angle between a face and its chart (degrees)"),
             opt("margin_px", PType::Num, json!(4.0), "charts: gap between charts in pixels at size_px"),
             opt("size_px", PType::Num, json!(1024.0), "charts: texture size that margin_px refers to"),
@@ -1244,7 +1278,11 @@ garment, rename.",
         |ctx, a| {
             let mut out = Vec::new();
             for n in sel(ctx, a, "objects")? {
-                if a.str("method") == "box" {
+                let method = a.str("method");
+                if crate::addons::xatlas::UV_METHODS.contains(&method.as_str()) {
+                    let r = edit_prims(&mut ctx.scene, n, |md| crate::addons::xatlas::unwrap(md, &method, a))?;
+                    out.push(json!({"object": ctx.scene.node_name(n), "primitives": r}));
+                } else if method == "box" {
                     let m = local_to_zup(&ctx.scene, n);
                     let s = a.num("scale_m");
                     if s <= 0.0 {

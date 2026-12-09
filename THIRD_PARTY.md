@@ -17,11 +17,24 @@ combined work is GPL-3.0-or-later. Blender itself uses the same rule for its bin
 | OpenVDB 13 (`tools/MeshToVolume.h`, `math/FiniteDifference.h`, `tools/VolumeToMesh.h` by behaviour), https://www.openvdb.org | Apache-2.0 (releases before 11.0: MPL-2.0) | `crates/hcsmith-sculpt/src/remesh.rs` | Mesh to level set and level set to mesh steps of the voxel remesh. See `docs/ported/sculpt.md`. |
 | OpenSubdiv (`far/topologyRefinerFactory.cpp`, `vtr/level.cpp`, Catmark masks by rule), https://graphics.pixar.com/opensubdiv | Modified Apache 2.0 (Pixar) | `crates/hcsmith-sculpt/src/subdiv.rs` | Edge sharpness and non-manifold rules of the uniform Catmull-Clark refinement. |
 | SciPy (`ndimage/src/ni_morphology.c`), https://scipy.org | BSD-3-Clause | `crates/hcsmith-bake/src/edt.rs` | Exact Euclidean distance transform with feature indices (same tie rule). |
-| Tools of a game project of the same copyright holder (projection retexture, clothing studio drape) | GPL-3.0-or-later (relicensed by the copyright holder for hcsmith) | `crates/hcsmith-bake/src/project.rs`, `edt.rs`; `crates/hcsmith-cloth/src/drape.rs`, `xpbd.rs`, `sdf.rs` | See `docs/ported/bake.md` and `docs/ported/cloth.md`. |
+| The owner's game tools (projection retexture; clothing studio drape, `metric_relax`, cloth constraints, body GLB read; clothing studio live solver `live-worker.js`) | GPL-3.0-or-later: ported from the owner's game tools; relicensed GPL-3.0-or-later by the copyright owner, 2026-12-08 | `crates/hcsmith-bake/src/project.rs`, `project_op.rs`, `edt.rs`; `crates/hcsmith-cloth/src/drape.rs`, `xpbd.rs`, `sdf.rs`, `npz.rs` | See `docs/ported/bake.md` and `docs/ported/cloth.md`. |
+| Blender 5.2.0 add-ons and I/O code: `io_scene_fbx`, `io_anim_bvh`, `io_curve_svg`, `io_mesh_uv_layout`; `io/wavefront_obj`, `io/ply` (C++); `geometry/intern/uv_pack.cc`, `blenlib` `boxpack_2d.cc`, `convexhull_2d.cc`, `scanfill.cc`, `delaunay_2d.cc`; the armature, action and F-curve code | GPL-2.0-or-later | `crates/hcsmith-fbx`, `crates/hcsmith-formats`, `crates/hcsmith-image/src/uv_layout.rs`, `crates/hcsmith-core/src/addons/` (`svg`, `uv_pack`), `delaunay.rs`, `armature/`, `action/`, `crates/hcsmith-py` | Each ported Rust or Python file names its Blender source in its head comment. |
+| glTF-Blender-IO (the glTF add-on of Blender 5.2.0, `io_scene_gltf2`) | Apache-2.0 | `crates/hcsmith-core/src/armature/gltf_io.rs`, `action/`, `crates/hcsmith-py/python/hcsmith/_material.py` | Importer node and skin rules, animation import and export, material export. |
+| Tissue 0.3.76 (Alessandro Zomparelli) | GPL-3.0-or-later | `crates/hcsmith-core/src/addons/curvature.rs`, `tessellate.rs` | See `docs/ported/surface.md`. |
+| Ucupaint 3.0.2 | GPL-3.0-or-later | `crates/hcsmith-bake/src/texlayers/` | Layer stack model. See `docs/ported/surface.md`. |
+| UVgami 2.5.0 (pack options and pack steps; the UVgami engine binary is not ported) | GPL-3.0-or-later | `crates/hcsmith-core/src/addons/uv_pack.rs`, `uv_pack/` | |
+| AnimAide 1.2.0 (`curve_tools`) | GPL-3.0-or-later | `crates/hcsmith-core/src/action/edit.rs` | |
+| Material Combiner 2.1.3 (Shotariya) | MIT | `crates/hcsmith-image/src/atlas.rs`, `atlas_pack.rs` | |
+| xatlas (Jonathan Young), vendored C++ | MIT | `crates/hcsmith-core/src/addons/xatlas/vendor/` (licence text in `LICENSE` there) | Built with the `cc` crate. |
 | NumPy `.npy`/`.npz` file format, RFC 1951 (deflate) | format specifications | `crates/hcsmith-cloth/src/npz.rs` | New code that reads and writes the formats. No code copied. |
 
 Methods from published papers (no code copied): Liepa 2003 hole filling (`holefill.rs`), LSCM, Levy et al. 2002
 (`uvunwrap.rs`), MikkTSpace through the `bevy_mikktspace` crate (`crates/hcsmith-bake/src/tangent.rs`).
+
+Not included: a port of the Spring Bones add-on (Artell, `spring_bones.py` 1.10.10, op `spring_bake`). The upstream
+repository https://github.com/artellblender/springbones has no LICENSE file and states no licence (checked 2026-12-08;
+no licence text in the add-on file either). Without a licence grant the port cannot be published under GPL-3.0-or-later,
+so it is not in this repository.
 
 ## Rust crates (from `Cargo.lock`)
 
@@ -52,19 +65,28 @@ Made with `cargo metadata --locked`. The `license` field of each crate:
 | `foldhash` | 0.2.0 | Zlib | https://github.com/orlp/foldhash |
 | `glam` | 0.32.1 | MIT OR Apache-2.0 | https://github.com/bitshifter/glam-rs |
 | `hashbrown` | 0.17.2 | MIT OR Apache-2.0 | https://github.com/rust-lang/hashbrown |
+| `heck` | 0.5.0 | MIT OR Apache-2.0 | https://github.com/withoutboats/heck |
 | `image` | 0.25.10 | MIT OR Apache-2.0 | https://github.com/image-rs/image |
 | `image-webp` | 0.2.5 | MIT OR Apache-2.0 | https://github.com/image-rs/image-webp |
 | `indexmap` | 2.14.2 | Apache-2.0 OR MIT | https://github.com/indexmap-rs/indexmap |
 | `itoa` | 1.0.19 | MIT OR Apache-2.0 | https://github.com/dtolnay/itoa |
+| `libc` | 0.2.191 | MIT OR Apache-2.0 | https://github.com/rust-lang/libc |
 | `memchr` | 2.8.4 | Unlicense OR MIT | https://github.com/BurntSushi/memchr |
 | `meshopt` | 0.7.0 | MIT OR Apache-2.0 | https://github.com/gwihlidal/meshopt-rs |
 | `miniz_oxide` | 0.8.9 | MIT OR Zlib OR Apache-2.0 | https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide |
 | `miniz_oxide` | 0.9.1 | MIT OR Zlib OR Apache-2.0 | https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide |
 | `moxcms` | 0.8.1 | BSD-3-Clause OR Apache-2.0 | https://github.com/awxkee/moxcms.git |
 | `num-traits` | 0.2.19 | MIT OR Apache-2.0 | https://github.com/rust-num/num-traits |
+| `once_cell` | 1.21.4 | MIT OR Apache-2.0 | https://github.com/matklad/once_cell |
 | `png` | 0.18.1 | MIT OR Apache-2.0 | https://github.com/image-rs/image-png |
+| `portable-atomic` | 1.15.0 | Apache-2.0 OR MIT | https://github.com/taiki-e/portable-atomic |
 | `proc-macro2` | 1.0.107 | MIT OR Apache-2.0 | https://github.com/dtolnay/proc-macro2 |
 | `pxfm` | 0.1.30 | BSD-3-Clause OR Apache-2.0 | https://github.com/awxkee/pxfm |
+| `pyo3` | 0.30.1 | MIT OR Apache-2.0 | https://github.com/pyo3/pyo3 |
+| `pyo3-build-config` | 0.30.1 | MIT OR Apache-2.0 | https://github.com/pyo3/pyo3 |
+| `pyo3-ffi` | 0.30.1 | MIT OR Apache-2.0 | https://github.com/pyo3/pyo3 |
+| `pyo3-macros` | 0.30.1 | MIT OR Apache-2.0 | https://github.com/pyo3/pyo3 |
+| `pyo3-macros-backend` | 0.30.1 | MIT OR Apache-2.0 | https://github.com/pyo3/pyo3 |
 | `quick-error` | 2.0.1 | MIT/Apache-2.0 | http://github.com/tailhook/quick-error |
 | `quote` | 1.0.47 | MIT OR Apache-2.0 | https://github.com/dtolnay/quote |
 | `rayon` | 1.12.0 | MIT OR Apache-2.0 | https://github.com/rayon-rs/rayon |
@@ -76,6 +98,7 @@ Made with `cargo metadata --locked`. The `license` field of each crate:
 | `shlex` | 2.0.1 | MIT OR Apache-2.0 | https://github.com/comex/rust-shlex |
 | `simd-adler32` | 0.3.10 | MIT | https://github.com/mcountryman/simd-adler32 |
 | `syn` | 3.0.10 | MIT OR Apache-2.0 | https://github.com/dtolnay/syn |
+| `target-lexicon` | 0.13.6 | Apache-2.0 WITH LLVM-exception | https://github.com/bytecodealliance/target-lexicon |
 | `thiserror` | 2.0.21 | MIT OR Apache-2.0 | https://github.com/dtolnay/thiserror |
 | `thiserror-impl` | 2.0.21 | MIT OR Apache-2.0 | https://github.com/dtolnay/thiserror |
 | `unicode-ident` | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | https://github.com/dtolnay/unicode-ident |

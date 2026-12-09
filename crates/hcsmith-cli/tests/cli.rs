@@ -9,27 +9,56 @@ fn bin() -> Command {
 
 #[test]
 fn spec_states_units_axes_and_all_ops() {
+    // `hcsmith spec` (no group) = the default doc: core + the plugin groups cloth, bake, sculpt (manager option A,
+    // 2026-12-08). `hcsmith spec all` = every group. The bench agents and MCP `spec` without groups get the default doc.
     let out = bin().arg("spec").output().unwrap();
     assert!(out.status.success());
     let s = String::from_utf8(out.stdout).unwrap();
-    for must in ["DEGREES", "Z-up", "profile_plane", "LINEAR", "rot_deg", "**box**", "**boolean**", "**reduce**", "**render**", "**transfer_weights**", "**blender**"] {
+    let (c, all, _) = spec_of(&["all"]);
+    assert_eq!(c, Some(0));
+    for must in ["DEGREES", "Z-up", "profile_plane", "LINEAR", "rot_deg", "**box**", "**boolean**", "**reduce**", "**render**", "**blender**"] {
         assert!(s.contains(must), "spec lacks {must}");
     }
     // Plugin groups (default features) with their notes blocks (crates/hcsmith-cli/guides/*.md).
-    for must in ["**cloth_sim**", "Notes (cloth)", "**bake**", "Notes (bake)", "**sculpt_stroke**", "**sculpt_mask**", "**voxel_remesh**", "**subdivide**", "Notes (sculpt)"] {
+    for must in ["**cloth_sim**", "Notes (cloth)", "**bake**", "Notes (bake)", "**sculpt_stroke**", "**sculpt_displace**", "**sculpt_mask**", "**voxel_remesh**", "**subdivide**", "Notes (sculpt)"] {
         assert!(s.contains(must), "spec lacks {must}");
     }
-    // Core ops: < 30k chars. Plugin sections (### cloth, ...) come after the core groups.
-    let core = ["\n### bake", "\n### cloth", "\n### sculpt", "\n## Examples"].iter().fold(s.as_str(), |c, k| c.split(k).next().unwrap());
-    assert!(core.len() < 30_000, "core spec is {} chars", core.len());
-    // 2026-12-08 R4: core 24.7k + cloth 10.6k + bake 10.1k + sculpt 6.5k + examples 2.3k = 54.2k.
-    // R5: 61.3k (sculpt and bake notes with worked numbers, size line); `hcsmith spec <group>` reads less.
-    // R9: tube, extend, check, boolean contact/cut history, array plane: 65.8k.
-    // R9 + sculpt R2 merge: manager limit total <= 72,000, core <= 30,000.
-    assert!(s.len() <= 72_000, "spec is {} chars", s.len());
-    // The top of the full doc tells how to read one group.
+    // The extended groups are not in the default doc; its top names each of them with its ops.
     let top: String = s.lines().take(4).collect::<Vec<_>>().join("\n");
-    assert!(top.contains("hcsmith spec core") && top.contains("hcsmith spec <group>"), "{top}");
+    for g in ["rig", "uv", "surface", "parts"] {
+        assert!(!s.contains(&format!("\n### {g}\n")), "default doc has the group {g}");
+        assert!(top.contains(&format!("`{g}` (")), "default doc top does not name {g}: {top}");
+    }
+    assert!(top.contains("hcsmith spec <group>") && top.contains("hcsmith spec all"), "{top}");
+    for op in ["tube", "extend", "check", "pose", "uv_pack", "curvature"] {
+        assert!(top.contains(&format!(" {op}")) || top.contains(&format!("({op}")), "default doc top does not name the op {op}: {top}");
+    }
+    for not in ["**pose**", "**uv_pack**", "**tube**", "**curvature**"] {
+        assert!(!s.contains(not), "default doc has {not}");
+    }
+    for must in ["**pose**", "**retarget**", "**action_edit**", "**transfer_weights**", "**uv_pack**", "**atlas**", "**tube**", "**extend**", "**check**", "**curvature**", "`rig` +", "`uv` +", "`parts` +"] {
+        assert!(all.contains(must), "spec all lacks {must}");
+    }
+    // Spec size rule (manager, 2026-12-08 main merge): core <= 27,000 bytes; the default doc <= 72,000; each extended
+    // group (`spec::EXTENDED_GROUPS`) <= 12,000 on its own. No limit for `spec all`.
+    // History: R4 54.2k; R5 61.3k; R9 (tube, extend, check, ...) 65.8k; M5 merge: rig and uv left the core;
+    // main merge: tube, extend and check went to the group `parts`; the default doc has no extended group.
+    let section = |g: &str| -> usize {
+        let head = format!("\n### {g}\n");
+        match all.split(head.as_str()).nth(1) {
+            Some(rest) => head.len() + [rest.find("\n### "), rest.find("\n## ")].into_iter().flatten().min().unwrap_or(rest.len()),
+            None => 0,
+        }
+    };
+    let core = ["\n### bake", "\n### cloth", "\n### sculpt", "\n## Examples"].iter().fold(s.as_str(), |c, k| c.split(k).next().unwrap());
+    assert!(core.len() <= 27_000, "core spec is {} bytes", core.len());
+    for g in ["rig", "uv", "surface", "parts"] {
+        let n = section(g);
+        assert!(n > 0 && n <= 12_000, "extended group {g} is {n} bytes");
+    }
+    assert!(s.len() <= 72_000, "default doc is {} bytes", s.len());
+    let top_all: String = all.lines().take(4).collect::<Vec<_>>().join("\n");
+    assert!(top_all.contains("hcsmith spec core") && top_all.contains("hcsmith spec <group>"), "{top_all}");
 }
 
 fn spec_of(args: &[&str]) -> (Option<i32>, String, String) {
@@ -39,23 +68,31 @@ fn spec_of(args: &[&str]) -> (Option<i32>, String, String) {
 
 #[test]
 fn spec_groups_select_core_plus_named_groups() {
-    let (_, all, _) = spec_of(&[]);
+    let (_, default, _) = spec_of(&[]);
+    let (_, all, _) = spec_of(&["all"]);
     let (c, core, _) = spec_of(&["core"]);
     assert_eq!(c, Some(0));
-    for must in ["DEGREES", "**box**", "**append**", "**transfer_weights**", "**blender**", "## Examples"] {
+    for must in ["DEGREES", "**box**", "**append**", "**blender**", "## Examples", "rig (bind transfer_weights", "uv (uv_pack"] {
         assert!(core.contains(must), "core spec lacks {must}");
     }
-    for not in ["**cloth_sim**", "**bake**", "**sculpt_stroke**", "Notes (bake)"] {
+    for not in ["**cloth_sim**", "**bake**", "**sculpt_stroke**", "Notes (bake)", "**transfer_weights**", "**pose**", "**uv_pack**", "**atlas**"] {
         assert!(!core.contains(not), "core spec has {not}");
     }
     let (_, bake, _) = spec_of(&["bake"]);
     assert!(bake.contains("**bake**") && bake.contains("Notes (bake)") && bake.contains("**box**"));
     assert!(!bake.contains("**cloth_sim**") && !bake.contains("**sculpt_stroke**"));
+    let (c, rig, _) = spec_of(&["rig"]);
+    assert_eq!(c, Some(0));
+    assert!(rig.contains("**transfer_weights**") && rig.contains("**retarget**") && rig.contains("**box**") && !rig.contains("**uv_pack**"));
+    let (c, surface, _) = spec_of(&["surface"]);
+    assert_eq!(c, Some(0));
+    assert!(surface.contains("**curvature**") && !core.contains("**curvature**"));
+    let (_, uv, _) = spec_of(&["uv"]);
+    assert!(uv.contains("**uv_pack**") && uv.contains("**uv_layout**") && uv.contains("**atlas**") && uv.contains("**uv_unwrap**"));
     let (_, two, _) = spec_of(&["cloth", "sculpt"]);
     assert!(two.contains("**cloth_sim**") && two.contains("**sculpt_stroke**") && !two.contains("**bake**"));
-    assert!(core.len() < bake.len() && bake.len() < all.len());
-    let (_, all2, _) = spec_of(&["all"]);
-    assert_eq!(all, all2);
+    assert!(core.len() < bake.len() && bake.len() < default.len() && default.len() < all.len());
+    assert!(default.contains("**cloth_sim**") && default.contains("**bake**") && !default.contains("**curvature**"));
     let (c, _, err) = spec_of(&["clothes"]);
     assert_eq!(c, Some(2));
     assert!(err.contains("Valid: all, core, cloth, bake, sculpt"), "{err}");
@@ -63,7 +100,7 @@ fn spec_groups_select_core_plus_named_groups() {
 
 #[test]
 fn spec_names_no_task_folder_path() {
-    let (_, s, _) = spec_of(&[]);
+    let (_, s, _) = spec_of(&["all"]);
     for bad in ["/home/", "agentscope", "agent3d", "SPEC_SECTION", "TASK/", "\"frames\":249", "\"quality\":20"] {
         assert!(!s.contains(bad), "spec contains {bad}");
     }
@@ -99,7 +136,11 @@ fn spec_names_no_task_folder_path() {
     for bad in ["0.195", "2.5 mm", "96 x 48", "0.6 m"] {
         assert!(!sculpt.contains(bad), "sculpt section contains the old P8-like case value {bad:?}");
     }
-    for must in ["target_displacement_m", "target_noise_reduction", "**region**", "self_check"] {
+    // sculpt R3 (round 5c): no judge check names or task ids either
+    for bad in ["groove_depth", "50_150", "P9", "held-out"] {
+        assert!(!sculpt.contains(bad), "sculpt section contains bench word {bad:?}");
+    }
+    for must in ["target_displacement_m", "target_noise_reduction", "**region**", "self_check", "**sculpt_displace**", "path_displacement"] {
         let must = must.trim_matches('*');
         assert!(sculpt.contains(must), "sculpt section lacks {must}");
     }
@@ -113,7 +154,7 @@ fn spec_names_no_task_folder_path() {
 /// Every op and parameter in a guide example is in the spec section of that op.
 #[test]
 fn guide_examples_use_real_ops_and_params() {
-    let (_, s, _) = spec_of(&[]);
+    let (_, s, _) = spec_of(&["all"]);
     let mut n = 0;
     for g in ["cloth", "bake", "sculpt"] {
         let notes = s.split(&format!("Notes ({g})")).nth(1).unwrap();
@@ -233,10 +274,95 @@ fn sculpt_guide_example_runs() {
     for l in &lines[1..] {
         let r = &l["result"];
         assert_eq!(r["self_check"]["ok"], true, "{r}");
-        assert_eq!(r["region"]["verts_changed_outside"], 0, "{r}");
+        if r.get("region").is_some() {
+            assert_eq!(r["region"]["verts_changed_outside"], 0, "{r}");
+        }
     }
-    let r = &lines[1]["result"];
+    // sculpt R3: the exact groove holds its depth along the whole path
+    let r = &lines[1]["result"]["path_displacement"];
+    assert!((r["min_m"].as_f64().unwrap() + 0.005).abs() <= 0.005 * 0.02 && (r["max_m"].as_f64().unwrap() + 0.005).abs() <= 0.005 * 0.02, "{r}");
+    let r = &lines[2]["result"];
     assert!((r["target_displacement"]["reached_m"].as_f64().unwrap() - 0.006).abs() <= 0.006 * 0.02, "{r}");
+}
+
+/// Round 5c finding: a crease stroke with target_displacement_m gave about half depth at the path ends and reported
+/// the peak. Now the result reports min, mean and max along the path, and the ends hold the depth.
+#[test]
+fn sculpt_crease_target_holds_at_the_path_ends() {
+    let ops = serde_json::json!([
+        {"op": "sphere", "name": "Pebble", "radius_m": 0.47, "segments": 256, "rings": 128},
+        {"op": "sculpt_stroke", "object": "Pebble", "brush": "crease", "path_m": [[0.33, -0.21, 0.24], [0.38, -0.02, 0.28], [0.3, 0.17, 0.3]],
+         "radius_m": 0.06, "target_displacement_m": 0.0045, "tolerance_pct": 8}
+    ]);
+    let out = bin().args(["run", "-e", &ops.to_string()]).output().unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success(), "{text}");
+    let last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    let t = &last["result"]["target_displacement"];
+    assert_eq!(t["measure"], "path min..max", "{last}");
+    assert_eq!(t["ok"], true, "{last}");
+    // a curved surface: the rounds reach about 6 % (a plane: 2 %, see the crate test); before: 0.5 at the ends
+    assert!(t["min_m"].as_f64().unwrap() >= 0.0045 * 0.92 && t["max_m"].as_f64().unwrap() <= 0.0045 * 1.08, "{last}");
+}
+
+/// sculpt_displace: bumps, then to_surface with a reference object puts the vertices back on its surface (RMS 0),
+/// and to_surface "fit" with a constant falloff removes the noise of a patch.
+#[test]
+fn sculpt_displace_to_surface_removes_bumps() {
+    let mut ops = vec![
+        serde_json::json!({"op": "torus", "name": "Hoop", "major_radius_m": 0.45, "minor_radius_m": 0.16, "major_segments": 256, "minor_segments": 96}),
+        serde_json::json!({"op": "duplicate", "object": "Hoop", "name": "HoopClean"}),
+    ];
+    let pt = |deg: f64| -> [f64; 3] { [0.45 * deg.to_radians().cos(), 0.45 * deg.to_radians().sin(), 0.16] };
+    for k in 0..6 {
+        let d = if k % 2 == 0 { 0.0015 } else { -0.0015 };
+        ops.push(serde_json::json!({"op": "sculpt_displace", "object": "Hoop", "path_m": [pt(-25.0 + 7.0 * k as f64)], "radius_m": 0.02, "displacement_m": d}));
+        ops.push(serde_json::json!({"op": "sculpt_displace", "object": "Hoop", "path_m": [pt(155.0 + 7.0 * k as f64)], "radius_m": 0.02, "displacement_m": d}));
+    }
+    ops.push(serde_json::json!({"op": "sculpt_displace", "object": "Hoop", "path_m": [pt(-25.0), pt(-7.0), pt(10.0)], "radius_m": 0.05, "to_surface": "HoopClean", "falloff": "constant"}));
+    ops.push(serde_json::json!({"op": "sculpt_displace", "object": "Hoop", "path_m": [pt(155.0), pt(173.0), pt(190.0)], "radius_m": 0.05, "to_surface": "fit", "falloff": "constant"}));
+    let out = bin().args(["run", "-e", &serde_json::Value::Array(ops).to_string()]).output().unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success(), "{text}");
+    let lines: Vec<serde_json::Value> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let n = lines.len();
+    for l in &lines[2..n - 2] {
+        assert_eq!(l["result"]["path_displacement"]["samples"], 1, "{l}");
+    }
+    let refd = &lines[n - 2]["result"]["to_surface"];
+    assert!(refd["rms_before_m"].as_f64().unwrap() > 1e-4 && refd["rms_after_m"].as_f64().unwrap() < 1e-6, "{refd}");
+    let fit = &lines[n - 1]["result"]["to_surface"];
+    assert!(fit["reduction"].as_f64().unwrap() > 0.99, "{fit}");
+    // the bumps and dents have a zero mean, so the fitted patch keeps its mean place
+    let off = lines[n - 1]["result"]["mean_signed_offset_m"].as_f64().unwrap();
+    assert!(off.abs() < 1e-4, "mean_signed_offset_m {off}");
+    assert_eq!(lines[n - 1]["result"]["self_check"]["ok"], true);
+}
+
+/// to_surface "fit" with falloff "smooth" removes only a part of the noise: self_check must say so and name "constant".
+#[test]
+fn sculpt_displace_fit_with_smooth_falloff_fails_self_check() {
+    let mut ops = vec![serde_json::json!({"op": "torus", "name": "Hoop", "major_radius_m": 0.45, "minor_radius_m": 0.16, "major_segments": 256, "minor_segments": 96})];
+    // a point on the torus: major angle `deg`, minor angle `phi` (90 = top)
+    let at = |deg: f64, phi: f64| -> [f64; 3] {
+        let rr = 0.45 + 0.16 * phi.to_radians().cos();
+        [rr * deg.to_radians().cos(), rr * deg.to_radians().sin(), 0.16 * phi.to_radians().sin()]
+    };
+    // bumps and dents also near the border of the region (as noise over the whole region)
+    for k in 0..6 {
+        for (j, phi) in [77.0, 90.0, 103.0].into_iter().enumerate() {
+            let d = if (k + j) % 2 == 0 { 0.0015 } else { -0.0015 };
+            ops.push(serde_json::json!({"op": "sculpt_displace", "object": "Hoop", "path_m": [at(155.0 + 7.0 * k as f64, phi)], "radius_m": 0.015, "displacement_m": d}));
+        }
+    }
+    ops.push(serde_json::json!({"op": "sculpt_displace", "object": "Hoop", "path_m": [at(155.0, 90.0), at(173.0, 90.0), at(190.0, 90.0)], "radius_m": 0.05, "to_surface": "fit", "falloff": "smooth"}));
+    let out = bin().args(["run", "-e", &serde_json::Value::Array(ops).to_string()]).output().unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    let last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    let red = last["result"]["to_surface"]["reduction"].as_f64().unwrap();
+    assert!(red < 0.8, "{last}");
+    assert_eq!(last["result"]["self_check"]["ok"], false, "{last}");
+    assert!(last["result"]["self_check"]["failed"][0].as_str().unwrap().contains("constant"), "{last}");
 }
 
 /// A surface-mode smooth that cannot reach its noise target must not tell the agent to use smooth_mode "surface".

@@ -56,11 +56,11 @@ fn noisy_sphere(amp: f64) -> SculptMesh {
 }
 
 fn input(path: &[DVec3], radius: f64) -> StrokeInput {
-    StrokeInput { path: path.to_vec(), pressure: vec![1.0], radius: vec![radius], view_dir: None, symm: 0, lock: [false; 3] }
+    StrokeInput { path: path.to_vec(), pressure: vec![1.0], radius: vec![radius], view_dir: None, symm: 0, lock: [false; 3], ..Default::default() }
 }
 
 fn ctl() -> Control {
-    Control { repeat: 1, target_displacement: None, target_noise_reduction: None, max_repeat: 100, tolerance: 0.02, tolerance_abs: 1e-6, regions: None, one_sided: false, measure_noise: false }
+    Control { repeat: 1, target_displacement: None, target_noise_reduction: None, max_repeat: 100, tolerance: 0.02, tolerance_abs: 1e-6, regions: None, one_sided: false, measure_noise: false, path_stats: false }
 }
 
 fn brush(name: &str, strength: f64) -> Brush {
@@ -301,4 +301,184 @@ fn fit_smooth_reaches_high_targets_without_sinking() {
     let (red, _) = judge(&m, &start, centre, reg);
     assert_eq!(r.noise_ok, Some(true));
     assert!(red >= 0.6, "radial RMS reduction with noisy surroundings {red}");
+}
+
+/// Signed distance to the ellipsoid with half axes `ax` (first order: F / |grad F|; mm noise on a 0.5 m shape).
+fn ell_sd(p: DVec3, ax: DVec3) -> f64 {
+    let q = p / ax;
+    let f = q.length();
+    (f - 1.0) / (q / ax / f).length()
+}
+
+#[test]
+fn fit_smooth_keeps_the_mean_place_on_a_curved_patch() {
+    // neutral ellipsoid; the region is large against the curvature radius (a ring fit alone sank here)
+    let ax = DVec3::new(0.8, 0.6, 0.48);
+    let (p, t) = uv_sphere(1.0, 96, 192);
+    let clean: Vec<DVec3> = p.iter().map(|q| *q * ax).collect();
+    let dir = DVec3::new(0.3, -0.8, 0.5).normalize();
+    let centre = dir / (dir / ax).length();
+    let reg = 0.22;
+    let mut x: u64 = 0x2545F4914F6CDD1D;
+    let mut pos = clean.clone();
+    for q in pos.iter_mut() {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        let u = (x >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0;
+        if (*q - centre).length() < reg - 0.004 {
+            let n = (*q / ax / ax).normalize();
+            *q += n * (0.0015 * u);
+        }
+    }
+    let mut m = SculptMesh::from_tris(pos, t);
+    let start = m.pos.clone();
+    let c = Control { target_noise_reduction: Some(0.95), measure_noise: true, regions: Some(vec![Region::Sphere { center: centre, radius: reg }]), ..ctl() };
+    let mut br = brush("smooth", 1.0);
+    br.smooth_fit = true;
+    let r = run_controlled(&mut m, &br, &input(&[centre], reg * 1.3), &c);
+    assert_eq!(r.noise_ok, Some(true), "{r:?}");
+    let (mut s0, mut s1, mut mean, mut k) = (0.0, 0.0, 0.0, 0);
+    for v in 0..m.len() {
+        if m.pos[v] != start[v] {
+            let (d0, d1) = (ell_sd(start[v], ax), ell_sd(m.pos[v], ax));
+            s0 += d0 * d0;
+            s1 += d1 * d1;
+            mean += d1;
+            k += 1;
+        }
+    }
+    let (red, mean) = (1.0 - (s1 / s0).sqrt(), mean / k as f64);
+    assert!(k > 300 && red >= 0.9, "moved {k}, reduction against the clean surface {red}");
+    assert!(mean.abs() <= 5e-5, "mean signed distance to the clean surface {mean} m (moved {k})");
+}
+
+/// A capsule along z (radius `rc`, straight part z = -h..h): `nu` around, `nv` rows on the straight part, `nc` rows
+/// on each cap, one vertex at each pole.
+fn capsule(rc: f64, h: f64, nu: usize, nv: usize, nc: usize) -> SculptMesh {
+    let mut prof: Vec<(f64, f64)> = Vec::new(); // (radius, z)
+    for k in 1..nc {
+        let t = -std::f64::consts::FRAC_PI_2 + std::f64::consts::FRAC_PI_2 * k as f64 / nc as f64;
+        prof.push((rc * t.cos(), -h + rc * t.sin()));
+    }
+    for k in 0..=nv {
+        prof.push((rc, -h + 2.0 * h * k as f64 / nv as f64));
+    }
+    for k in 1..nc {
+        let t = std::f64::consts::FRAC_PI_2 * k as f64 / nc as f64;
+        prof.push((rc * t.cos(), h + rc * t.sin()));
+    }
+    let mut pos = vec![DVec3::new(0.0, 0.0, -h - rc)];
+    for &(r, z) in &prof {
+        for i in 0..nu {
+            let a = std::f64::consts::TAU * i as f64 / nu as f64;
+            pos.push(DVec3::new(r * a.cos(), r * a.sin(), z));
+        }
+    }
+    pos.push(DVec3::new(0.0, 0.0, h + rc));
+    let top = (pos.len() - 1) as u32;
+    let id = |k: usize, i: usize| (1 + k * nu + i % nu) as u32;
+    let mut tris = Vec::new();
+    for i in 0..nu {
+        tris.push([0, id(0, i + 1), id(0, i)]);
+        tris.push([top, id(prof.len() - 1, i), id(prof.len() - 1, i + 1)]);
+    }
+    for k in 0..prof.len() - 1 {
+        for i in 0..nu {
+            tris.push([id(k, i), id(k, i + 1), id(k + 1, i + 1)]);
+            tris.push([id(k, i), id(k + 1, i + 1), id(k + 1, i)]);
+        }
+    }
+    SculptMesh::from_tris(pos, tris)
+}
+
+#[test]
+fn fit_smooth_keeps_the_mean_place_next_to_a_capsule_seam() {
+    // the bench P10s kind: the region ends 1 cm below the seam of the cap; the ring then has cap points that a
+    // quadric with the cylinder cannot follow (round 4: +0.42 mm)
+    let (rc, h, reg) = (0.17, 0.26, 0.11);
+    let mut m = capsule(rc, h, 96, 44, 15);
+    let sd = |q: DVec3| DVec3::new(q.x, q.y, q.z - q.z.clamp(-h, h)).length() - rc;
+    let centre = DVec3::new(rc * 0.5f64.cos(), rc * 0.5f64.sin(), 0.1418);
+    let mut x: u64 = 0x9E3779B97F4A7C15;
+    for q in m.pos.iter_mut() {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        let u = (x >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0;
+        let d = (*q - centre).length();
+        if d < reg {
+            // +-3 mm along the normal, tapered over the outer quarter of the region
+            let n = DVec3::new(q.x, q.y, 0.0).normalize();
+            *q += n * (0.003 * u * ((reg - d) / (reg / 4.0)).min(1.0));
+        }
+    }
+    let start = m.pos.clone();
+    let c = Control { target_noise_reduction: Some(0.95), measure_noise: true, regions: Some(vec![Region::Sphere { center: centre, radius: reg }]), ..ctl() };
+    let mut br = brush("smooth", 1.0);
+    br.smooth_fit = true;
+    let r = run_controlled(&mut m, &br, &input(&[centre], reg * 1.3), &c);
+    assert_eq!(r.noise_ok, Some(true), "{r:?}");
+    // the judge of the bench: the mean signed distance of all vertices within 2/3 of the region radius
+    let (mut s0, mut s1, mut mean, mut k) = (0.0, 0.0, 0.0, 0);
+    for v in 0..m.len() {
+        if (start[v] - centre).length() < reg * 2.0 / 3.0 {
+            let (d0, d1) = (sd(start[v]), sd(m.pos[v]));
+            s0 += d0 * d0;
+            s1 += d1 * d1;
+            mean += d1;
+            k += 1;
+        }
+    }
+    let (red, mean) = (1.0 - (s1 / s0).sqrt(), mean / k as f64);
+    assert!(k > 100 && red >= 0.9, "inner vertices {k}, reduction against the clean surface {red}");
+    assert!(mean.abs() <= 5e-5, "mean signed distance to the clean surface {mean} m (inner vertices {k})");
+}
+
+/// A wavy height field grid (neutral shape for the path tests): z = amp sin(kx x) cos(ky y).
+fn wavy_grid(w: f64, h: f64, nx: usize, ny: usize) -> SculptMesh {
+    let mut pos = Vec::new();
+    for j in 0..=ny {
+        for i in 0..=nx {
+            let x = -w / 2.0 + w * i as f64 / nx as f64;
+            let y = -h / 2.0 + h * j as f64 / ny as f64;
+            pos.push(DVec3::new(x, y, 0.025 * (3.1 * x).sin() * (2.3 * y).cos()));
+        }
+    }
+    let id = |i: usize, j: usize| (j * (nx + 1) + i) as u32;
+    let mut tris = Vec::new();
+    for j in 0..ny {
+        for i in 0..nx {
+            tris.push([id(i, j), id(i + 1, j), id(i + 1, j + 1)]);
+            tris.push([id(i, j), id(i + 1, j + 1), id(i, j + 1)]);
+        }
+    }
+    SculptMesh::from_tris(pos, tris)
+}
+
+/// Round 5c finding: the stroke with a target gave about half depth at the path ends and reported the peak. With
+/// path_stats the depth holds along the whole path (min and max in the tolerance), also at both ends.
+#[test]
+fn target_depth_holds_along_the_whole_path() {
+    let path = [DVec3::new(-0.33, -0.07, 0.1), DVec3::new(0.02, 0.06, 0.1), DVec3::new(0.29, -0.04, 0.1)];
+    // crease_sharp (Pow4 falloff, 3 % spacing) converges more slowly: 3 % tolerance
+    for (name, dir_in, radius, target, tol) in [("crease", true, 0.045, 0.0045, 0.02), ("draw", false, 0.06, 0.0035, 0.02), ("crease_sharp", true, 0.04, 0.003, 0.03)] {
+        let mut m = wavy_grid(1.1, 0.7, 220, 140);
+        let start = m.pos.clone();
+        let start_n = wavy_grid(1.1, 0.7, 220, 140).normals().to_vec();
+        let mut br = brush(name, 0.5);
+        br.dir_in = dir_in;
+        let c = Control { target_displacement: Some(target), path_stats: true, tolerance: tol, ..ctl() };
+        let r = run_controlled(&mut m, &br, &input(&path, radius), &c);
+        let p = r.path.clone().unwrap();
+        assert_eq!(r.target_ok, Some(true), "{name}: {r:?}");
+        assert!(p.min >= target * (1.0 - tol) && p.max <= target * (1.0 + tol), "{name}: {p:?}");
+        // the vertex nearest to each path end (the op takes the nearest surface point) has the depth too
+        for e in [path[0], path[2]] {
+            let v = (0..start.len()).min_by(|&a, &b| (start[a] - e).length_squared().total_cmp(&(start[b] - e).length_squared())).unwrap();
+            let d = (start[v] - m.pos[v]).dot(start_n[v]) * if dir_in { 1.0 } else { -1.0 };
+            assert!(d >= target * 0.9, "{name}: depth {d} at the path end {e}");
+        }
+        eprintln!("{name}: path min {:.6} mean {:.6} max {:.6}, nearest vertex min {:.6} max {:.6}, rounds {} passes {}", p.min, p.mean, p.max, p.vert_min, p.vert_max, p.rounds, r.passes);
+    }
 }

@@ -74,6 +74,7 @@ fn main() {
         symm: cfg["symmetry"].as_u64().unwrap_or(0) as u8,
         lock: [false; 3],
         path,
+        ..Default::default()
     };
     let pos0 = m.pos.clone();
     let mask0 = m.mask.clone();
