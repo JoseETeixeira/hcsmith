@@ -5,8 +5,11 @@
 
 pub mod camera;
 pub mod engines;
+pub mod frames;
 mod raster;
+pub mod studiolight;
 mod texture;
+pub mod workbench;
 
 pub use camera::Camera;
 pub use raster::{raster_tri, raster_tri_rows};

@@ -9,6 +9,8 @@
 //! Op: `bake` (see `register`). Space: Z-up world metres. Images: glTF convention (row 0 = V 0 = top).
 
 pub mod cage;
+/// Light bake passes `diffuse` and `combined` (lane M6-D).
+pub mod combined;
 pub mod custom_normals;
 pub mod edt;
 pub mod fileio;
@@ -16,6 +18,7 @@ pub mod ggx;
 pub mod project;
 pub mod project_op;
 pub mod margin;
+pub mod light;
 pub mod material;
 pub mod passes;
 pub mod raster;
@@ -66,6 +69,10 @@ pub struct BakeParams {
     pub threads: usize,
     /// Use the normal texture of the high material (normal and AO passes), as Blender/Cycles does.
     pub high_normal_map: bool,
+    /// Passes diffuse and combined: the Blender `pass_filter` flags.
+    pub pass_filter: combined::PassFilter,
+    /// Passes diffuse and combined: random seed (Cycles `seed`).
+    pub seed: u32,
 }
 
 impl BakeParams {
@@ -84,7 +91,11 @@ impl BakeParams {
             max_ray_distance_m: 0.0,
             normal_space: Space::Tangent,
             swizzle: [Axis { index: 0, sign: 1.0 }, Axis { index: 1, sign: 1.0 }, Axis { index: 2, sign: 1.0 }],
-            samples: if pass == Pass::Ao { 64 } else { 1 },
+            samples: match pass {
+                Pass::Ao => 64,
+                Pass::Diffuse | Pass::Combined => 128,
+                _ => 1,
+            },
             ao_distance_m: 10.0,
             occluders: None,
             bit_depth: 8,
@@ -92,6 +103,8 @@ impl BakeParams {
             source_slot: "baseColorTexture".into(),
             threads: default_threads(),
             high_normal_map: true,
+            pass_filter: combined::PassFilter::default(),
+            seed: 0,
         }
     }
 }
@@ -185,11 +198,12 @@ fn bake_inner(scene: &Scene, p: &BakeParams) -> Result<BakeImage> {
                 Pass::Normal => vec!["normalTexture", "metallicRoughnessTexture", "baseColorTexture"],
                 Pass::Ao => vec!["normalTexture", "metallicRoughnessTexture"],
                 Pass::Position => vec![],
+                Pass::Diffuse | Pass::Combined => vec!["baseColorTexture", "metallicRoughnessTexture", "emissiveTexture", "normalTexture"],
                 Pass::Texture if p.source_slot.starts_with("debug_") => vec!["normalTexture", "metallicRoughnessTexture", "baseColorTexture"],
                 Pass::Texture => vec![p.source_slot.as_str()],
             };
             mats_all.decode_for(scene, &used, &slots)?;
-            if use_map || (p.pass == Pass::Texture && p.source_slot.starts_with("debug_")) {
+            if use_map || (p.high_normal_map && matches!(p.pass, Pass::Diffuse | Pass::Combined)) || (p.pass == Pass::Texture && p.source_slot.starts_with("debug_")) {
                 // MikkTSpace of the surface mesh for the normal map UV set (first material that has one).
                 let set = used.iter().find_map(|&mi| mats_all.mats.get(mi).and_then(|mt| mt.slots.get("normalTexture")).map(|r| r.uv_set));
                 if let Some(set) = set {
@@ -211,6 +225,12 @@ fn bake_inner(scene: &Scene, p: &BakeParams) -> Result<BakeImage> {
     let hit_count = hits.iter().filter(|x| x.is_some()).count();
     let t_rays = t0.elapsed().as_secs_f64();
     // 3. Pass values.
+    let light_vals = if matches!(p.pass, Pass::Diffuse | Pass::Combined) {
+        let lb = combined::LightBake { pass: p.pass, filter: p.pass_filter, samples: p.samples.max(1), seed: p.seed, use_map: p.high_normal_map };
+        Some(combined::evaluate(scene, &low, &high_set, &hits, &px, &mut mats_all, &lb)?)
+    } else {
+        None
+    };
     let mats = Some(mats_all);
     let mut occ: Vec<Bvh> = vec![];
     // Scene node of each occluder BVH (used to skip the shaded triangle itself, as Cycles does).
@@ -236,7 +256,10 @@ fn bake_inner(scene: &Scene, p: &BakeParams) -> Result<BakeImage> {
     }
     let occ_ref: &[Bvh] = if p.pass == Pass::Ao && p.occluders.is_none() && !highs.is_empty() { &high_set.bvhs } else { &occ };
     let occ_set = passes::Occluders { bvhs: occ_ref, nodes: &occ_nodes };
-    let vals = passes::evaluate(p.pass, &low, &high_set, &hits, mats.as_ref(), &occ_set, p.samples.max(1), p.ao_distance_m, &p.source_slot, use_map);
+    let vals = match light_vals {
+        Some(v) => v,
+        None => passes::evaluate(p.pass, &low, &high_set, &hits, mats.as_ref(), &occ_set, p.samples.max(1), p.ao_distance_m, &p.source_slot, use_map),
+    };
     let t_pass = t0.elapsed().as_secs_f64();
     // 4. Buffer in Blender row order (row 0 = bottom).
     if p.pass == Pass::Normal && p.normal_space == Space::Tangent {
@@ -397,7 +420,7 @@ fn stats_json(p: &BakeParams, vals: &[Option<Vec4>], buf: &[[f32; 4]], covered: 
 
 #[allow(non_snake_case)]
 fn PASSES_NAME(p: Pass) -> &'static str {
-    passes::PASSES[[Pass::Normal, Pass::Ao, Pass::BaseColor, Pass::Emission, Pass::Roughness, Pass::Metallic, Pass::Texture, Pass::Position].iter().position(|x| *x == p).unwrap()]
+    passes::PASSES[[Pass::Normal, Pass::Ao, Pass::BaseColor, Pass::Emission, Pass::Roughness, Pass::Metallic, Pass::Texture, Pass::Position, Pass::Diffuse, Pass::Combined].iter().position(|x| *x == p).unwrap()]
 }
 
 impl BakeImage {
@@ -475,6 +498,12 @@ pub fn params_from_args(a: &Args) -> Result<BakeParams> {
         p.threads = a.int("threads").clamp(1, 32) as usize;
     }
     p.high_normal_map = a.bool("high_normal_map");
+    if a.has("pass_filter") {
+        p.pass_filter = combined::PassFilter::parse(&a.strs("pass_filter"))?;
+    }
+    if a.has("seed") {
+        p.seed = a.int("seed").max(0) as u32;
+    }
     p.margin_type = a.str("margin_type");
     p.margin_weld = a.bool("margin_weld");
     if !MARGIN_TYPES.contains(&p.margin_type.as_str()) {
@@ -610,7 +639,9 @@ pub fn register(reg: &mut Registry) {
             opt("max_ray_distance_m", PType::Num, json!(0.0), "longest ray from the start point, metres; 0 = no limit (Blender max_ray_distance)"),
             choice("normal_space", Some("tangent"), SPACES, "pass normal: output space"),
             opt("swizzle", PType::StrList, json!(["+X", "+Y", "+Z"]), "pass normal: axis for R, G, B. [\"+X\",\"+Y\",\"+Z\"] = OpenGL (green up), [\"+X\",\"-Y\",\"+Z\"] = DirectX"),
-            opt("samples", PType::Int, Value::Null, "rays per texel: ao default 64; other passes 1 (exact texel centre)"),
+            opt("samples", PType::Int, Value::Null, "rays per texel: ao default 64; diffuse and combined 128 (paths, sample 0 at the texel centre); other passes 1 (exact texel centre)"),
+            opt("pass_filter", PType::StrList, Value::Null, "passes diffuse and combined: Blender bake pass_filter flags (emit, direct, indirect, color, diffuse, glossy, transmission); default all. diffuse without color = light divided by the diffuse colour (Cycles)"),
+            opt("seed", PType::Int, json!(0), "passes diffuse and combined: random seed"),
             opt("high_normal_map", PType::Bool, json!(true), "passes normal and ao: apply the normalTexture of the high material (Blender does); false = geometry normals only"),
             opt("ao_distance_m", PType::Num, json!(10.0), "pass ao only: how far away a surface can be and still darken a texel, metres (Blender World > Ambient Occlusion > Distance; default 10 m = Blender with no world). Not a ray setting: cage_extrusion_m and max_ray_distance_m are the ray settings"),
             opt("occluders", PType::StrList, Value::Null, "pass ao: objects that block rays; default = the high objects (or the low object when high = [])"),

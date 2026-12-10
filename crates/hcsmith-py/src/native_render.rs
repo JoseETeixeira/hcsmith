@@ -140,7 +140,7 @@ fn num(v: &Value, k: &str, d: f64) -> f64 {
 
 /// A `render::Camera` from the Blender camera values (`_render.py` CameraData fields) and the object world
 /// matrix (16 floats, column major, Z-up).
-fn camera_from_json(c: &Value, world: &[f64]) -> PyResult<Camera> {
+pub(crate) fn camera_from_json(c: &Value, world: &[f64]) -> PyResult<Camera> {
     if world.len() != 16 {
         return Err(bad("camera matrix_world needs 16 floats"));
     }

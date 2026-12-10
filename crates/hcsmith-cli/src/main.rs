@@ -12,7 +12,7 @@ const USAGE: &str = "hcsmith — headless 3D tool for agents (never opens a wind
 
 usage:
   hcsmith spec                 print the default agent doc (units, axes, core, cloth, bake, sculpt ops, examples)
-  hcsmith spec GROUP...        core doc plus these groups only (cloth bake sculpt rig uv surface parts; all = everything)
+  hcsmith spec GROUP...        core doc plus these groups only (cloth bake sculpt rig uv surface parts workbench; all = everything)
   hcsmith run SCRIPT.json      run a JSON op list; prints one JSON line per op (use - for stdin)
   hcsmith run -e 'JSON'        run ops given inline (one op object or a list)
       --keep-going             do not stop at the first failed op
@@ -55,7 +55,7 @@ fn registry() -> hcsmith_core::ops::Registry {
 /// Notes of the plugin groups (guides/*.md), printed after the ops of each group.
 fn notes() -> Vec<(&'static str, &'static str)> {
     #[allow(unused_mut)]
-    let mut notes: Vec<(&str, &str)> = Vec::new();
+    let mut notes: Vec<(&str, &str)> = vec![("workbench", include_str!("../guides/workbench.md"))];
     #[cfg(feature = "cloth")]
     notes.push(("cloth", include_str!("../guides/cloth.md")));
     #[cfg(feature = "bake")]

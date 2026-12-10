@@ -23,6 +23,8 @@ pub mod native_image;
 pub mod native_mesh;
 pub mod native_mod_msb;
 pub mod native_render;
+pub mod native_workbench;
+pub mod native_frames;
 pub mod native_scene;
 pub mod spatial;
 
@@ -45,6 +47,8 @@ pub const PACKAGE_FILES: &[(&str, &str, &str)] = &[
     ("hcsmith._armature", "_armature.py", include_str!("../python/hcsmith/_armature.py")),
     ("hcsmith._action", "_action.py", include_str!("../python/hcsmith/_action.py")),
     ("hcsmith._render", "_render.py", include_str!("../python/hcsmith/_render.py")),
+    ("hcsmith._render_workbench", "_render_workbench.py", include_str!("../python/hcsmith/_render_workbench.py")),
+    ("hcsmith._render_anim", "_render_anim.py", include_str!("../python/hcsmith/_render_anim.py")),
     ("hcsmith._mod_msd", "_mod_msd.py", include_str!("../python/hcsmith/_mod_msd.py")),
     ("hcsmith._mod_msd_cloth", "_mod_msd_cloth.py", include_str!("../python/hcsmith/_mod_msd_cloth.py")),
     ("hcsmith._modstack_defaults", "_modstack_defaults.py", include_str!("../python/hcsmith/_modstack_defaults.py")),
@@ -92,6 +96,8 @@ fn _hcsmith_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     native_armature::register(py, m)?;
     native_action::register(py, m)?;
     native_render::register(py, m)?;
+    native_workbench::register(py, m)?;
+    native_frames::register(py, m)?;
     native_mod_msb::register(py, m)?;
     Ok(())
 }

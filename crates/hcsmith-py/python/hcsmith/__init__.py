@@ -2047,6 +2047,8 @@ _sys.modules["hcsmith.ops"] = ops
 # Render API (M6 step 0): cameras, lights, worlds, scene render values, render engines.
 from . import _render  # noqa: E402  (lead file)
 from ._render import Camera, Light, World, RenderSettings, register_engine, engines  # noqa: E402,F401
+from . import _render_workbench  # noqa: E402,F401  (lane M6-A: Workbench engine, camera API)
+from . import _render_anim  # noqa: E402,F401  (lane M6-C: animation render, frame_step, render.ffmpeg)
 # Modifier stack (MODSTACK MS-0): Object.modifiers, to_mesh, hcsmith.ops.object.modifier_*.
 from . import _collection  # noqa: E402  (lead file: bpy.data.collections)
 from ._collection import Collection  # noqa: E402,F401

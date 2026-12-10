@@ -98,11 +98,11 @@ pub fn spec_text_with(reg: &Registry, notes: &[(&str, &str)]) -> String {
 }
 
 /// Ops that the doc lists in another group than their registry group (the op files stay as they are).
-pub const DOC_GROUP: &[(&str, &str)] = &[("uv_pack", "uv"), ("uv_layout", "uv"), ("atlas", "uv"), ("tube", "parts"), ("extend", "parts"), ("check", "parts")];
+pub const DOC_GROUP: &[(&str, &str)] = &[("uv_pack", "uv"), ("uv_layout", "uv"), ("atlas", "uv"), ("tube", "parts"), ("extend", "parts"), ("check", "parts"), ("render_workbench", "workbench")];
 
 /// Groups of the core registry that are not in `hcsmith spec core`: the doc prints them after all other
 /// groups, and front ends treat them like plugin groups (`hcsmith spec rig`). This keeps the core doc short.
-pub const EXTENDED_GROUPS: &[&str] = &["rig", "uv", "surface", "parts"];
+pub const EXTENDED_GROUPS: &[&str] = &["rig", "uv", "surface", "parts", "workbench", "render_ext"];
 
 /// The doc group of an op: `DOC_GROUP`, else its registry group.
 pub fn doc_group(o: &crate::ops::OpSpec) -> &'static str {

@@ -198,7 +198,9 @@ def python_engine_and_render_op():
     assert s.render.frame_path(frame=1) == "/tmp/x0001.png" and s.render.still_path() == "/tmp/x.png"
     s.render.filepath = "/tmp/x.png"
     assert s.render.frame_path(frame=1) == "/tmp/x.png0001.png" and s.render.still_path() == "/tmp/x.png"
-    assert callable(hcsmith.ops.render) and hcsmith.ops.render.render is hcsmith._render.render_still
+    # Lane M6-C: ops.render.render is the _render_anim wrapper; without animation=True it calls render_still.
+    assert callable(hcsmith.ops.render) and hcsmith.ops.render.render is hcsmith._render_anim.render
+    assert hcsmith._render_anim._still is hcsmith._render.render_still
 
 
 HERE = os.path.dirname(os.path.abspath(__file__))

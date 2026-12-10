@@ -25,7 +25,7 @@ fn spec_states_units_axes_and_all_ops() {
     }
     // The extended groups are not in the default doc; its top names each of them with its ops.
     let top: String = s.lines().take(4).collect::<Vec<_>>().join("\n");
-    for g in ["rig", "uv", "surface", "parts"] {
+    for g in ["rig", "uv", "surface", "parts", "workbench", "render_ext"] {
         assert!(!s.contains(&format!("\n### {g}\n")), "default doc has the group {g}");
         assert!(top.contains(&format!("`{g}` (")), "default doc top does not name {g}: {top}");
     }
@@ -33,10 +33,10 @@ fn spec_states_units_axes_and_all_ops() {
     for op in ["tube", "extend", "check", "pose", "uv_pack", "curvature"] {
         assert!(top.contains(&format!(" {op}")) || top.contains(&format!("({op}")), "default doc top does not name the op {op}: {top}");
     }
-    for not in ["**pose**", "**uv_pack**", "**tube**", "**curvature**"] {
+    for not in ["**pose**", "**uv_pack**", "**tube**", "**curvature**", "**render_workbench**"] {
         assert!(!s.contains(not), "default doc has {not}");
     }
-    for must in ["**pose**", "**retarget**", "**action_edit**", "**transfer_weights**", "**uv_pack**", "**atlas**", "**tube**", "**extend**", "**check**", "**curvature**", "`rig` +", "`uv` +", "`parts` +"] {
+    for must in ["**pose**", "**retarget**", "**action_edit**", "**transfer_weights**", "**uv_pack**", "**atlas**", "**tube**", "**extend**", "**check**", "**curvature**", "**render_workbench**", "Workbench guide", "`rig` +", "`uv` +", "`parts` +"] {
         assert!(all.contains(must), "spec all lacks {must}");
     }
     // Spec size rule (manager, 2026-12-08 main merge): core <= 27,000 bytes; the default doc <= 72,000; each extended
@@ -52,10 +52,13 @@ fn spec_states_units_axes_and_all_ops() {
     };
     let core = ["\n### bake", "\n### cloth", "\n### sculpt", "\n## Examples"].iter().fold(s.as_str(), |c, k| c.split(k).next().unwrap());
     assert!(core.len() <= 27_000, "core spec is {} bytes", core.len());
-    for g in ["rig", "uv", "surface", "parts"] {
+    let mut sizes = format!("core {} B, default {} B", core.len(), s.len());
+    for g in ["rig", "uv", "surface", "parts", "workbench", "render_ext"] {
         let n = section(g);
+        sizes.push_str(&format!(", {g} {n} B"));
         assert!(n > 0 && n <= 12_000, "extended group {g} is {n} bytes");
     }
+    println!("spec sizes: {sizes}");
     assert!(s.len() <= 72_000, "default doc is {} bytes", s.len());
     let top_all: String = all.lines().take(4).collect::<Vec<_>>().join("\n");
     assert!(top_all.contains("hcsmith spec core") && top_all.contains("hcsmith spec <group>"), "{top_all}");
@@ -247,8 +250,11 @@ fn mcp_initialize_list_call() {
     assert_eq!(recv()["result"]["serverInfo"]["name"], "hcsmith");
     send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
     send(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#);
-    let tools = recv()["result"]["tools"].as_array().unwrap().len();
+    let list = recv()["result"]["tools"].as_array().unwrap().clone();
+    let tools = list.len();
     assert!(tools > 25, "{tools} tools");
+    // One tool per op: the M6-A op render_workbench is a tool too (it is in the extended doc group `workbench`).
+    assert!(list.iter().any(|t| t["name"] == "render_workbench"), "no render_workbench tool");
     send(r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"torus","arguments":{"name":"t","major_radius_m":1,"minor_radius_m":0.1,"axis":"Y"}}}"#);
     let r = recv();
     assert_eq!(r["result"]["isError"], false);

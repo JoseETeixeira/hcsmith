@@ -79,5 +79,6 @@ pub fn registry() -> ops::Registry {
     shapekeys::register(&mut r);
     armature::register(&mut r);
     action::register(&mut r);
+    render::frames::register(&mut r);
     r
 }

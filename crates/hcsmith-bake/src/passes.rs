@@ -26,9 +26,13 @@ pub enum Pass {
     Metallic,
     Texture,
     Position,
+    /// Cycles DIFFUSE light pass (`combined.rs`, lane M6-D).
+    Diffuse,
+    /// Cycles COMBINED light pass (`combined.rs`, lane M6-D).
+    Combined,
 }
 
-pub const PASSES: &[&str] = &["normal", "ao", "base_color", "emission", "roughness", "metallic", "texture", "position"];
+pub const PASSES: &[&str] = &["normal", "ao", "base_color", "emission", "roughness", "metallic", "texture", "position", "diffuse", "combined"];
 
 impl Pass {
     pub fn parse(s: &str) -> Option<Pass> {
@@ -41,12 +45,14 @@ impl Pass {
             "metallic" => Pass::Metallic,
             "texture" => Pass::Texture,
             "position" => Pass::Position,
+            "diffuse" => Pass::Diffuse,
+            "combined" => Pass::Combined,
             _ => return None,
         })
     }
     /// Colour passes get sRGB encoding on a byte target by default.
     pub fn default_srgb(&self) -> bool {
-        matches!(self, Pass::BaseColor | Pass::Emission)
+        matches!(self, Pass::BaseColor | Pass::Emission | Pass::Diffuse | Pass::Combined)
     }
 }
 
@@ -251,7 +257,7 @@ pub struct Occluders<'a> {
 
 /// Cycles `shadow_ray_smooth_surface_offset` (`light/sample.h:169`, Apache-2.0): offset of the ray
 /// start from the flat triangle toward the smooth (Phong-like) surface, world space.
-fn smooth_surface_offset(m: &BakeMesh, h: &SurfHit, ng: DVec3) -> DVec3 {
+pub(crate) fn smooth_surface_offset(m: &BakeMesh, h: &SurfHit, ng: DVec3) -> DVec3 {
     let t = h.tri as usize;
     let tri = m.tris[t];
     let v = [m.pos[tri[0] as usize], m.pos[tri[1] as usize], m.pos[tri[2] as usize]];

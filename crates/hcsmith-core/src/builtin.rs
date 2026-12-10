@@ -1372,6 +1372,51 @@ garment, rename.",
             Ok(info)
         },
     ));
+    reg.add(op(
+        "render_workbench",
+        "render",
+        "Blender Workbench (SOLID) render on the CPU, the pixels of `blender -b` BLENDER_WORKBENCH (silhouette IoU >= 0.995, clay PSNR >= 40 dB). PNG with the Standard view transform. Camera: `camera`, or no camera = ORTHO fitted to the objects from `view` (90 % of the frame).",
+        vec![
+            req("out", PType::Str, "output .png path"),
+            opt("size_px", PType::NumOrVec2, json!([512, 512]), "image size in pixels: n or [w,h]"),
+            opt("camera", PType::Any, Value::Null, "{type PERSP|ORTHO, location [x,y,z], look_at [x,y,z] (+ up, default [0,0,1]) or rotation_deg [x,y,z] (Blender XYZ Euler), lens_mm 50 or fov_deg, ortho_scale_m 6, sensor_fit AUTO|HORIZONTAL|VERTICAL, sensor_width_mm 36, sensor_height_mm 24, shift_x, shift_y, clip_start 0.1, clip_end 1000}"),
+            choice("view", Some("iso"), crate::render::VIEWS, "the view of the fitted camera when `camera` is not given"),
+            opt("shading", PType::Any, json!({}), "scene.display.shading values with the Blender names (see the guide below), for example {\"light\":\"FLAT\",\"color_type\":\"SINGLE\"}"),
+            choice("render_aa", Some("8"), &["OFF", "5", "8", "11", "16", "32"], "scene.display.render_aa: TAA samples (OFF = 1 sample, no jitter)"),
+            opt("objects", PType::StrList, json!("*"), OBJ_DOC),
+            opt("background", PType::Any, json!("transparent"), "\"transparent\" (film_transparent: RGBA, straight alpha) or [r,g,b] display colour 0..1"),
+        ],
+        |ctx, a| {
+            let s = a.vec("size_px");
+            let objs = a.strs("objects");
+            let background = match a.raw("background") {
+                Value::String(b) if b == "transparent" => None,
+                Value::Array(v) if v.len() >= 3 && v.iter().take(3).all(|x| x.is_number()) => Some([0, 1, 2].map(|k| v[k].as_f64().unwrap_or(0.0) as f32)),
+                other => return Err(Error::msg(format!("op 'render_workbench': background must be \"transparent\" or [r,g,b]; got {other}"))),
+            };
+            let mut wb = match a.raw("shading") {
+                Value::Object(m) => m.clone(),
+                Value::Null => serde_json::Map::new(),
+                other => return Err(Error::msg(format!("op 'render_workbench': shading must be an object; got {other}"))),
+            };
+            for k in ["camera", "render_aa"] {
+                if wb.contains_key(k) {
+                    return Err(Error::msg(format!("op 'render_workbench': '{k}' is an op parameter, not a shading key")));
+                }
+            }
+            wb.insert("camera".into(), a.raw("camera").clone());
+            wb.insert("render_aa".into(), json!(a.str("render_aa")));
+            let wb = Value::Object(wb);
+            let view = a.str("view");
+            let pattern = objs.first().cloned().unwrap_or("*".into());
+            let o = crate::render::workbench::OpRender { view: &view, width: s[0] as usize, height: s[1] as usize, objects: &pattern, background, workbench: &wb };
+            let (img, mut info) = crate::render::workbench::op_render(&ctx.scene, &o)?;
+            let p = ctx.path(&a.str("out"));
+            img.save_png(&p)?;
+            info["path"] = json!(p.display().to_string());
+            Ok(info)
+        },
+    ));
 
     // ---------------------------------------------------------------- weights
     reg.add(op(

@@ -45,6 +45,22 @@ Cycles files are Apache-2.0; each Rust function that ports one names the file in
 | `intern/cycles/kernel/light/sample.h:169,225` | `shadow_ray_smooth_surface_offset`, `shadow_ray_offset` | `CRATE/src/passes.rs` `smooth_surface_offset`, `ao_value` | shadow terminator geometry offset 0.1 (Blender default), self-triangle skip; t >= 0 is a hit (tmin 0, Embree `tnear <= t`) |
 | `intern/cycles/kernel/svm/image.h` + `util/color.h` | image lookup "Linear", sRGB to linear after interpolation | `CRATE/src/material.rs` `Materials::sample`, `srgb_to_linear` | |
 
+## Cycles light passes `diffuse` and `combined` (lane M6-D, Apache-2.0)
+
+Cycles source: Blender v5.2.0 tag, `intern/cycles`.
+
+| Cycles file | Function | Rust path | Note |
+|---|---|---|---|
+| `blender/session.cpp` | `bake_setup_pass` | `CRATE/src/combined.rs` `trace`, `evaluate` | DIFFUSE pass types (DIFFUSE, DIFFUSE_DIRECT, DIFFUSE_INDIRECT, DIFFUSE_COLOR) and COMBINED with the `pass_filter` flags |
+| `scene/integrator.cpp` | `device_update` (filter closures, no direct light, no indirect light, clamps, filter glossy) | `CRATE/src/combined.rs` `trace` | Blender defaults: bounces 12 / diffuse 4 / glossy 4, indirect clamp 10, filter glossy 1.0 |
+| `scene/pass.cpp`, `kernel/film/read.h`, `util/color.h` | `divide_type`, `film_get_pass_pixel_light_path`, `safe_divide_even_color` | `CRATE/src/combined.rs` `evaluate`, `safe_divide_even_color` | light divided by the summed diffuse colour when COLOR is off |
+| `kernel/film/light_passes.h`, `kernel/film/data_passes.h` | `film_write_combined_pass`, `film_write_direct_light`, `film_clamp_light`, diffuse colour pass | `CRATE/src/combined.rs` `Acc` | diffuse share of the first bounce; bounce 1 = direct |
+| `kernel/integrator/init_from_bake.h` | `integrator_init_from_bake`, `bake_jitter_barycentric` | `CRATE/src/combined.rs` `evaluate`, `jitter` | view ray along the smooth normal; sample 0 at the texel centre |
+| `kernel/integrator/surface_shader.h`, `intersect_closest.h`, `path_state.h` | `surface_shader_prepare_closures`, `integrator_intersect_skip_lights`, `path_state_next` | `CRATE/src/combined.rs` `trace` | closure filter at the baked surface; emission filter everywhere; bounce limits |
+| `kernel/svm/closure.h` | `svm_node_closure_bsdf` (Principled), `principled_bsdf_emission` | `CRATE/src/combined.rs` `closures` | metal F82 (B = 0), dielectric IOR 1.5, Lambert, `closure_layering_weight`; no transmission, coat, sheen, subsurface |
+| `kernel/closure/bsdf_microfacet.h`, `bsdf_util.h` | `bsdf_microfacet_eval` (GGX), `microfacet_ggx_preserve_energy`, `generalized_schlick_fresnel`, `fresnel_f82`, `fresnel_dielectric` | `CRATE/src/combined.rs` `Micro`, `preserve_energy`, `fresnel_dielectric` | sampling: visible normals (Heitz 2018), not the Cycles sampler code |
+| `scene/light.cpp`, `blender/light.cpp`, `kernel/light/point.h`, `spot.h`, `sun.h`, `area.h` | `copy_to_kernel`, `sync_light`, light sample and eval factors | `CRATE/src/light.rs` | sphere point/spot, sun cone, square area light (one side, spread 180 degrees); every light is sampled (no light tree) |
+
 ## Projection retexture (B3; the owner's game tools)
 
 Licence: ported from the owner's game tools; relicensed GPL-3.0-or-later by the copyright owner, 2026-12-08.

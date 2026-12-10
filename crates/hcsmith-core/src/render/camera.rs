@@ -172,6 +172,55 @@ impl Camera {
         w.inverse()
     }
 
+    /// `BKE_camera_view_frame` (drawsize 1, object scale 1, no clip) = bpy `Camera.view_frame(scene)`: the frame
+    /// corners in camera space (top right, bottom right, bottom left, top left). `aspect`: the scene frame size
+    /// (`resolution_x * pixel_aspect_x`, `resolution_y * pixel_aspect_y`); `None` = no scene (aspect 1:1).
+    pub fn view_frame(&self, aspect: Option<(f64, f64)>) -> [DVec3; 4] {
+        let asp = match aspect {
+            Some((ax, ay)) => {
+                if self.fit(ax, ay) == SensorFit::Horizontal { (1.0, ay / ax) } else { (ax / ay, 1.0) }
+            }
+            None => (1.0, 1.0),
+        };
+        let (facx, facy, sx, sy, depth) = match self.kind {
+            CameraType::Ortho => {
+                let s = self.ortho_scale_m;
+                (0.5 * s * asp.0, 0.5 * s * asp.1, self.shift_x * s, self.shift_y * s, -1.0)
+            }
+            CameraType::Persp => {
+                let fac = 0.5;
+                let half_sensor = 0.5 * self.sensor_size();
+                (fac * asp.0, fac * asp.1, self.shift_x * fac * 2.0, self.shift_y * fac * 2.0, fac * self.lens_mm / -half_sensor)
+            }
+        };
+        [
+            DVec3::new(sx + facx, sy + facy, depth),
+            DVec3::new(sx + facx, sy - facy, depth),
+            DVec3::new(sx - facx, sy - facy, depth),
+            DVec3::new(sx - facx, sy + facy, depth),
+        ]
+    }
+
+    /// `bpy_extras.object_utils.world_to_camera_view`: x, y in 0..1 from the lower left corner of the frame and
+    /// z = the depth in front of the camera. `aspect` as in [`Camera::view_frame`]. A perspective point at depth 0
+    /// gives (0.5, 0.5, 0) as in Blender.
+    pub fn world_to_camera_view(&self, p: DVec3, aspect: Option<(f64, f64)>) -> DVec3 {
+        let local = self.view_matrix().transform_point3(p);
+        let z = -local.z;
+        let mut frame = self.view_frame(aspect);
+        if self.kind == CameraType::Persp {
+            if z == 0.0 {
+                return DVec3::new(0.5, 0.5, 0.0);
+            }
+            for v in frame.iter_mut() {
+                *v = -(*v / (v.z / z));
+            }
+        }
+        let (min_x, max_x) = (frame[2].x, frame[1].x);
+        let (min_y, max_y) = (frame[1].y, frame[0].y);
+        DVec3::new((local.x - min_x) / (max_x - min_x), (local.y - min_y) / (max_y - min_y), z)
+    }
+
     /// Project a world point to pixels of a `winx` x `winy` frame. `None` when the point is not in front of a
     /// perspective camera.
     pub fn project(&self, p: DVec3, winx: usize, winy: usize, aspx: f64, aspy: f64) -> Option<Projected> {
