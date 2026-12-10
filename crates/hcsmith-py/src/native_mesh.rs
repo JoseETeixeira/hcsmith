@@ -2,7 +2,7 @@
 //! `hcsmith.types.Mesh`. All arrays go in and out as flat Python lists (or bytes for speed);
 //! the Python layer gives them the bpy shape.
 
-use hcsmith_core::topomesh::{AttrDomain, AttrType, ColorLayer, Domain, GenericAttr, NgonMethod, QuadMethod, TopoMesh, UvLayer};
+use hcsmith_core::topomesh::{AttrDomain, AttrType, ColorLayer, Domain, GenericAttr, NgonMethod, QuadMethod, TopoMesh};
 use pyo3::buffer::{Element, PyBuffer};
 use pyo3::exceptions::{PyIndexError, PyKeyError, PyValueError};
 use pyo3::prelude::*;
@@ -85,6 +85,16 @@ impl MeshData {
     }
     fn copy(&self) -> MeshData {
         MeshData::new(self.view(|m| m.clone()))
+    }
+    /// Replace all data of this mesh with the data of `other`; the name stays (Blender
+    /// `BKE_mesh_nomain_to_mesh` in `modifier_apply`).
+    fn assign(&self, other: PyRef<'_, MeshData>) {
+        let t = other.view(|m| m.clone());
+        self.edit(|m| {
+            let name = std::mem::take(&mut m.name);
+            *m = t;
+            m.name = name;
+        })
     }
     fn counts(&self) -> (usize, usize, usize, usize) {
         self.view(|m| (m.verts_len(), m.edges.len(), m.faces_len(), m.corners_len()))
@@ -197,6 +207,25 @@ impl MeshData {
             None => Err(PyIndexError::new_err("polygon index out of range")),
         })
     }
+    /// `MeshEdge.use_edge_sharp`: False when the mesh has no `sharp_edge` attribute.
+    fn sharp_edge_at(&self, e: usize) -> PyResult<bool> {
+        self.view(|m| (e < m.edges.len()).then(|| m.has_sharp_edge() && m.sharp_edge[e])).ok_or_else(|| PyIndexError::new_err("edge index out of range"))
+    }
+    /// Set `use_edge_sharp`: Blender 5.2 adds the `sharp_edge` attribute (all False) first, also
+    /// for the value False (measured).
+    fn set_sharp_edge(&self, e: usize, v: bool) -> PyResult<()> {
+        self.edit(|m| {
+            if e >= m.edges.len() {
+                return Err(PyIndexError::new_err("edge index out of range"));
+            }
+            // the msc layer rule: the layer and its builtin_present flag together
+            if !m.has_sharp_edge() {
+                m.set_sharp_edge(vec![false; m.edges.len()]);
+            }
+            m.sharp_edge[e] = v;
+            Ok(())
+        })
+    }
     fn sharp_face(&self) -> Vec<bool> {
         self.view(|m| m.sharp_face.clone())
     }
@@ -289,21 +318,60 @@ impl MeshData {
             Ok(())
         })
     }
-    fn uv_new(&self, name: &str) -> usize {
-        self.edit(|m| {
-            let n = m.corners_len();
-            let data = m.uv_layers.first().map(|u| u.data.clone()).unwrap_or_else(|| vec![[0.0; 2]; n]);
-            m.uv_layers.push(UvLayer { name: name.to_string(), data });
-            m.uv_layers.len() - 1
-        })
+    /// `uv_layers.new(name, do_init)` (`ED_mesh_uv_add`): `init` copies the active map.
+    #[pyo3(signature = (name, init=true))]
+    fn uv_new(&self, name: &str, init: bool) -> usize {
+        self.edit(|m| m.uv_add(name, init))
     }
     fn uv_remove(&self, layer: usize) -> PyResult<()> {
         self.edit(|m| {
             if layer >= m.uv_layers.len() {
                 return Err(PyKeyError::new_err("uv layer index out of range"));
             }
-            m.uv_layers.remove(layer);
+            m.uv_remove(layer);
             Ok(())
+        })
+    }
+    /// Index of the active UV map, or -1.
+    fn uv_active_index(&self) -> i64 {
+        self.view(|m| m.uv_active_index().map_or(-1, |i| i as i64))
+    }
+    /// Index of the render UV map, or -1.
+    fn uv_default_index(&self) -> i64 {
+        self.view(|m| m.uv_default_index().map_or(-1, |i| i as i64))
+    }
+    /// Set the active UV map by index; -1 sets "no active map".
+    fn set_uv_active(&self, layer: i64) -> PyResult<()> {
+        self.edit(|m| {
+            m.uv_active = Some(if layer < 0 { String::new() } else { m.uv_layers.get(layer as usize).ok_or_else(|| PyKeyError::new_err("uv layer index out of range"))?.name.clone() });
+            Ok(())
+        })
+    }
+    /// Set the render UV map by index; -1 sets "no render map".
+    fn set_uv_default(&self, layer: i64) -> PyResult<()> {
+        self.edit(|m| {
+            m.uv_default = Some(if layer < 0 { String::new() } else { m.uv_layers.get(layer as usize).ok_or_else(|| PyKeyError::new_err("uv layer index out of range"))?.name.clone() });
+            Ok(())
+        })
+    }
+    /// `BKE_mesh_merge_customdata_for_apply_modifier` ("Merge UVs" of `modifier_apply`).
+    fn merge_customdata_for_apply_modifier(&self) {
+        self.edit(hcsmith_core::modstack::mesh_merge_customdata::mesh_merge_customdata_for_apply_modifier)
+    }
+    /// P3: `(active, default)` UV map names (None: no such map). One store: `TopoMesh.uv_active` and
+    /// `uv_default` (lane MS-D).
+    fn uv_map_names(&self) -> (Option<String>, Option<String>) {
+        self.view(|m| {
+            let name = |i: Option<usize>| i.map(|i| m.uv_layers[i].name.clone());
+            (name(m.uv_active_index()), name(m.uv_default_index()))
+        })
+    }
+    /// P3: store the active and default UV map names (None: no map).
+    #[pyo3(signature = (active, default))]
+    fn uv_map_names_set(&self, active: Option<String>, default: Option<String>) {
+        self.edit(|m| {
+            m.uv_active = Some(active.unwrap_or_default());
+            m.uv_default = Some(default.unwrap_or_default());
         })
     }
     // ---- color attributes
@@ -430,6 +498,18 @@ impl MeshData {
             .map_err(|e| PyValueError::new_err(format!("bmesh.ops.{name}(): {e}")))?;
         Ok(r.to_string())
     }
+    /// MODSTACK: run the native modifier type `kind` (`hcsmith_core::modstack::eval`) on this mesh
+    /// and replace the mesh with the result. `args_json` has the RNA values of the modifier.
+    fn modifier_eval(&self, kind: &str, args_json: &str) -> PyResult<()> {
+        let args: serde_json::Value = serde_json::from_str(args_json).map_err(|e| PyValueError::new_err(format!("modifier_eval({kind}): {e}")))?;
+        self.edit(|m| {
+            let mut t = hcsmith_core::modstack::eval(kind, m, &args)?;
+            t.name = m.name.clone();
+            *m = t;
+            Ok::<_, hcsmith_core::Error>(())
+        })
+        .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
     /// Names in the native bmesh op table.
     #[staticmethod]
     fn bmesh_op_names() -> Vec<&'static str> {
@@ -484,13 +564,14 @@ impl MeshData {
                 s(".corner_vert", "CORNER", "INT"),
                 s(".corner_edge", "CORNER", "INT"),
             ];
-            if m.sharp_face.iter().any(|&x| x) {
+            // On an empty domain, the builtin layer flags tell if the layer is present.
+            if m.sharp_face.iter().any(|&x| x) || (m.faces_len() == 0 && m.has_sharp_face()) {
                 out.push(s("sharp_face", "FACE", "BOOLEAN"));
             }
-            if m.material_index.iter().any(|&x| x != 0) {
+            if m.material_index.iter().any(|&x| x != 0) || (m.faces_len() == 0 && m.has_material_index()) {
                 out.push(s("material_index", "FACE", "INT"));
             }
-            if !m.sharp_edge.is_empty() {
+            if !m.sharp_edge.is_empty() || m.has_sharp_edge() {
                 out.push(s("sharp_edge", "EDGE", "BOOLEAN"));
             }
             if m.custom_normals.is_some() {
@@ -518,8 +599,7 @@ impl MeshData {
         let name = unique_attr_name(name, &used);
         self.edit(|m| {
             if t == AttrType::Float2 && d == AttrDomain::Corner {
-                let n = m.corner_verts.len();
-                m.uv_layers.push(UvLayer { name: name.clone(), data: vec![[0.0, 0.0]; n] });
+                m.uv_add(&name, false);
             } else {
                 let n = m.domain_len(d);
                 m.attrs.push(GenericAttr::new(&name, d, t, n));
@@ -536,8 +616,8 @@ impl MeshData {
                 return true;
             }
             match name {
-                "sharp_edge" if !m.sharp_edge.is_empty() => {
-                    m.sharp_edge.clear();
+                "sharp_edge" if !m.sharp_edge.is_empty() || m.has_sharp_edge() => {
+                    m.remove_sharp_edge();
                     true
                 }
                 "custom_normal" if m.custom_normals.is_some() => {

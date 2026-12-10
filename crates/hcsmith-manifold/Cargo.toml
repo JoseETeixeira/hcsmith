@@ -1,0 +1,11 @@
+[package]
+name = "hcsmith-manifold"
+description = "The Manifold library v3.5.2 (vendored, static) and a safe Rust interface for the MANIFOLD boolean"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-or-later AND Apache-2.0"
+build = "build.rs"
+links = "hcsmith_manifold"
+
+[build-dependencies]
+cc = { version = "1.2", features = ["parallel"] }

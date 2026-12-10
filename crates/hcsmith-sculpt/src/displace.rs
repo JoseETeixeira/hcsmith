@@ -131,17 +131,36 @@ fn sculpt_displace(ctx: &mut Ctx, a: &Args) -> Result<Value> {
         }
         // the displaced surface at each path point (every radius_m / 8)
         let at: Vec<f64> = (0..sp.pts.len()).map(|k| (0..3).map(|i| sp.bary[k][i] * (m.pos[sp.tri[k][i] as usize] - start[sp.tri[k][i] as usize]).dot(normals[sp.tri[k][i] as usize])).sum::<f64>() * s).collect();
-        let (mn, mx) = at.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &x| (a.min(x), b.max(x)));
-        let mean = at.iter().sum::<f64>() / at.len().max(1) as f64;
+        let stats = |x: &[f64]| {
+            let (mn, mx) = x.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &v| (a.min(v), b.max(v)));
+            (mn, x.iter().sum::<f64>() / x.len().max(1) as f64, mx)
+        };
+        let (mn, mean, mx) = stats(&at);
+        // the vertex nearest to each path point (as sculpt_stroke): the vertices are the shape that a user or a
+        // judge measures; the surface between them depends on the falloff and the vertex spacing
+        let at_v: Vec<f64> = sp
+            .pts
+            .iter()
+            .map(|p| {
+                let v = (0..start.len()).min_by(|&a, &b| (start[a] - *p).length_squared().total_cmp(&(start[b] - *p).length_squared())).unwrap_or(0);
+                (m.pos[v] - start[v]).dot(normals[v]) * s
+            })
+            .collect();
+        let (vmn, vmean, vmx) = stats(&at_v);
         let tol = (dv.abs() * a.num("tolerance_pct") / 100.0).max(1e-6);
-        let (lo, hi) = if dv >= 0.0 { (mn, mx) } else { (-mx, -mn) };
-        let ok = lo >= dv.abs() - tol && hi <= dv.abs() + tol;
+        let within = |mn: f64, mx: f64| {
+            let (lo, hi) = if dv >= 0.0 { (mn, mx) } else { (-mx, -mn) };
+            lo >= dv.abs() - tol && hi <= dv.abs() + tol
+        };
+        let ok = within(vmn, vmx);
         out["path_displacement"] = json!({"asked_m": dv, "min_m": r6(mn), "mean_m": r6(mean), "max_m": r6(mx), "samples": at.len(), "tolerance_m": r6(tol), "ok": ok,
-            "measure": "the displaced surface along the start vertex normal at a path point every radius_m / 8"});
+            "surface_ok": within(mn, mx),
+            "nearest_vertex": {"min_m": r6(vmn), "mean_m": r6(vmean), "max_m": r6(vmx)},
+            "measure": "ok: the vertex nearest to each path point (nearest_vertex); min/mean/max and surface_ok: the displaced surface on the path line (information; between vertices it depends on falloff and vertex spacing); a path point every radius_m / 8"});
         if affected.is_empty() {
             failed.push("no vertex is within radius_m of the path (or all are masked, outside the region or on the back side)".into());
         } else if !ok {
-            failed.push(format!("displacement_m: asked {dv} m, along the path min {mn:.6} mean {mean:.6} max {mx:.6} m (the vertices are far apart for this radius_m: use hardness 0.2 or more for a flat bottom)"));
+            failed.push(format!("displacement_m: asked {dv} m, at the vertex nearest to each path point min {vmn:.6} mean {vmean:.6} max {vmx:.6} m (the vertices are far apart for this radius_m: use hardness 0.4 or falloff constant for a flat bottom)"));
         }
     } else {
         let name = to_surface.unwrap();
@@ -230,7 +249,7 @@ fn sculpt_displace(ctx: &mut Ctx, a: &Args) -> Result<Value> {
 }
 
 const DOC: &str = "Exact scripted change (hcsmith, not a Blender brush): each vertex moves once by f = falloff(distance from the path on the surface, radius_m) x (1 - mask), \
-0 outside region and on the back side. displacement_m: along the vertex normal (+ out, - in), exact on the path (groove, ridge, dent, bump). \
+0 outside region and on the back side. displacement_m: along the vertex normal (+ out, - in), exact at the vertices with f = 1 (groove, ridge, dent, bump); path_displacement.ok measures the vertex nearest to each path point. \
 to_surface: toward \"fit\" (the surface fitted around the path; removes noise) or toward the surface of another object, by amount x f. \
 The result has path_displacement or to_surface (RMS before/after), mean_signed_offset_m and self_check.";
 

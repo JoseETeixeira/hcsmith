@@ -21,6 +21,8 @@ pub mod native_armature;
 pub mod native_action;
 pub mod native_image;
 pub mod native_mesh;
+pub mod native_mod_msb;
+pub mod native_render;
 pub mod native_scene;
 pub mod spatial;
 
@@ -37,10 +39,19 @@ pub const PACKAGE_FILES: &[(&str, &str, &str)] = &[
     ("hcsmith._bmesh_ops_b", "_bmesh_ops_b.py", include_str!("../python/hcsmith/_bmesh_ops_b.py")),
     ("hcsmith.image", "image.py", include_str!("../python/hcsmith/image.py")),
     ("hcsmith._fbx", "_fbx.py", include_str!("../python/hcsmith/_fbx.py")),
+    ("hcsmith._mod_msa", "_mod_msa.py", include_str!("../python/hcsmith/_mod_msa.py")),
     ("hcsmith._formats", "_formats.py", include_str!("../python/hcsmith/_formats.py")),
     ("hcsmith._shapekeys", "_shapekeys.py", include_str!("../python/hcsmith/_shapekeys.py")),
     ("hcsmith._armature", "_armature.py", include_str!("../python/hcsmith/_armature.py")),
     ("hcsmith._action", "_action.py", include_str!("../python/hcsmith/_action.py")),
+    ("hcsmith._render", "_render.py", include_str!("../python/hcsmith/_render.py")),
+    ("hcsmith._mod_msd", "_mod_msd.py", include_str!("../python/hcsmith/_mod_msd.py")),
+    ("hcsmith._mod_msd_cloth", "_mod_msd_cloth.py", include_str!("../python/hcsmith/_mod_msd_cloth.py")),
+    ("hcsmith._modstack_defaults", "_modstack_defaults.py", include_str!("../python/hcsmith/_modstack_defaults.py")),
+    ("hcsmith._mod_msc", "_mod_msc.py", include_str!("../python/hcsmith/_mod_msc.py")),
+    ("hcsmith._collection", "_collection.py", include_str!("../python/hcsmith/_collection.py")),
+    ("hcsmith._modstack", "_modstack.py", include_str!("../python/hcsmith/_modstack.py")),
+    ("hcsmith._mod_msb", "_mod_msb.py", include_str!("../python/hcsmith/_mod_msb.py")),
 ];
 
 /// Import hook for the embedded package: a meta path finder that serves `PACKAGE_FILES`.
@@ -80,6 +91,8 @@ fn _hcsmith_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     native_shapekeys::register(py, m)?;
     native_armature::register(py, m)?;
     native_action::register(py, m)?;
+    native_render::register(py, m)?;
+    native_mod_msb::register(py, m)?;
     Ok(())
 }
 

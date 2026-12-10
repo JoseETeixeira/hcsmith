@@ -79,10 +79,118 @@ fn node_trs_gltf(scene: &Scene, i: usize) -> ([f32; 3], [f32; 4], [f32; 3]) {
     ([t[0], t[1], t[2]], [r[0], r[1], r[2], r[3]], [s[0], s[1], s[2]])
 }
 
-/// Z-up (Blender) TRS of a node: (location, quaternion w x y z, scale).
+/// Marker (node extras) of the armature node that hcsmith adds for a dummy importer root.
+const IMPORT_ROOT: &str = "hcsmith_import_root";
+
+/// Blender glTF importer (vnode.py): when the joints of a skin are scene roots, the importer makes an
+/// armature object (the dummy root, named after the skin) that is the parent of the scene roots. hcsmith
+/// adds it as the LAST node with a marker; `save_doc` takes it out again when it is unchanged, so an
+/// unchanged load + save gives the same file.
+fn insert_import_root(scene: &mut Scene) {
+    let has_scene = scene.doc().get("scenes").and_then(|v| v.as_array()).map(|a| !a.is_empty()).unwrap_or(false);
+    if !has_scene || scene.doc().get("skins").is_none() {
+        return;
+    }
+    let vt = hcsmith_core::armature::gltf_io::compute_vtree(scene, &Default::default());
+    if !vt.is_arma[vt.n] || vt.children[vt.n].is_empty() {
+        return;
+    }
+    let n = scene.nodes().len();
+    let kids: Vec<usize> = vt.children[vt.n].clone();
+    let si = scene.doc().get("scene").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+    let roots: Vec<usize> = scene.doc()["scenes"][si].get("nodes").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_u64().map(|x| x as usize)).collect()).unwrap_or_default();
+    let name = vt.arma_name[vt.n].clone();
+    scene.array_mut("nodes").push(json!({"name": name, "children": kids, "extras": {IMPORT_ROOT: {"roots": roots, "children": kids}}}));
+    let mut new_roots = Vec::new();
+    let mut placed = false;
+    for r in roots {
+        if kids.contains(&r) {
+            if !placed {
+                new_roots.push(n);
+                placed = true;
+            }
+        } else {
+            new_roots.push(r);
+        }
+    }
+    if !placed {
+        new_roots.push(n);
+    }
+    scene.array_mut("scenes")[si]["nodes"] = json!(new_roots);
+}
+
+/// Save a scene; the unchanged import root node of `insert_import_root` is taken out (its children become
+/// scene roots again). A changed one stays (the Blender exporter writes the armature node) without its marker.
+fn save_doc(scene: &Scene, path: &Path) -> hcsmith_core::Result<()> {
+    let n = scene.nodes().len();
+    let rec = match n.checked_sub(1).and_then(|l| scene.nodes()[l].pointer(&format!("/extras/{IMPORT_ROOT}")).cloned()) {
+        Some(r) => r,
+        None => return scene.save(path),
+    };
+    let last = n - 1;
+    let mut copy = scene.clone();
+    let node = &scene.nodes()[last];
+    let ids = |v: &Value| -> Vec<usize> { v.as_array().map(|a| a.iter().filter_map(|x| x.as_u64().map(|x| x as usize)).collect()).unwrap_or_default() };
+    let children = node.get("children").map(ids).unwrap_or_default();
+    let plain = node.as_object().map(|o| o.keys().all(|k| k == "name" || k == "children" || k == "extras")).unwrap_or(false)
+        && node["extras"].as_object().map(|e| e.len() == 1).unwrap_or(false);
+    let animated = scene.doc().get("animations").and_then(|v| v.as_array()).into_iter().flatten().any(|a| {
+        a.get("channels").and_then(|c| c.as_array()).into_iter().flatten().any(|c| c.pointer("/target/node").and_then(|x| x.as_u64()) == Some(last as u64))
+    });
+    let si = scene.doc().get("scene").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+    if plain && !animated && children == ids(&rec["children"]) {
+        let current = scene.doc()["scenes"][si].get("nodes").map(ids).unwrap_or_default();
+        let recorded = ids(&rec["roots"]);
+        let mut roots: Vec<usize> = recorded.iter().copied().filter(|r| children.contains(r) || current.contains(r)).collect();
+        roots.extend(current.iter().copied().filter(|r| *r != last && !recorded.contains(r)));
+        copy.array_mut("nodes").pop();
+        copy.array_mut("scenes")[si]["nodes"] = json!(roots);
+    } else {
+        let nd = copy.array_mut("nodes")[last].as_object_mut().unwrap();
+        let empty = nd.get_mut("extras").and_then(|e| e.as_object_mut()).map(|e| {
+            e.remove(IMPORT_ROOT);
+            e.is_empty()
+        });
+        if empty == Some(true) {
+            nd.remove("extras");
+        }
+    }
+    copy.save(path)
+}
+
+/// A camera or light node: the Blender glTF importer and exporter turn these nodes 90 degrees about X
+/// (glTF cameras and lights look along -Z with +Y up in the node frame).
+fn is_cam_light(n: &Value) -> bool {
+    n.get("camera").is_some() || n.pointer("/extensions/KHR_lights_punctual").is_some()
+}
+
+const RX90: [f32; 4] = [std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2, 0.0, 0.0];
+const RXM90: [f32; 4] = [std::f32::consts::FRAC_1_SQRT_2, -std::f32::consts::FRAC_1_SQRT_2, 0.0, 0.0];
+
+/// (node is a camera or light, parent is a camera or light).
+fn cam_light_flags(scene: &Scene, i: usize) -> (bool, bool) {
+    let nodes = scene.nodes();
+    let own = is_cam_light(&nodes[i]);
+    let parent = scene.parents()[i].map(|p| is_cam_light(&nodes[p])).unwrap_or(false);
+    (own, parent)
+}
+
+/// Z-up (Blender) TRS of a node: (location, quaternion w x y z, scale). Blender 5.2 glTF importer rule
+/// (measured: testdata/render/camera_axis_oracle.py): a camera or light node gets `local @ Rx(90)` (the
+/// scale Y and Z swap again); a child of such a node gets `Rx(-90) @ local`.
 fn node_trs_zup(scene: &Scene, i: usize) -> ([f32; 3], [f32; 4], [f32; 3]) {
     let (t, r, s) = node_trs_gltf(scene, i);
-    ([t[0], -t[2], t[1]], [r[3], r[0], -r[2], r[1]], [s[0], s[2], s[1]])
+    let (mut l, mut q, mut sc) = ([t[0], -t[2], t[1]], [r[3], r[0], -r[2], r[1]], [s[0], s[2], s[1]]);
+    let (own, parent) = cam_light_flags(scene, i);
+    if own {
+        q = mul_qt_qtqt(&q, &RX90);
+        sc = [sc[0], sc[2], sc[1]];
+    }
+    if parent {
+        l = [l[0], l[2], -l[1]];
+        q = mul_qt_qtqt(&RXM90, &q);
+    }
+    (l, q, sc)
 }
 
 /// `loc_quat_size_to_mat4` (float): column-major 4x4.
@@ -156,6 +264,14 @@ impl SceneData {
     }
     fn set_trs_zup(&mut self, i: usize, loc: Option<[f32; 3]>, quat: Option<[f32; 4]>, scale: Option<[f32; 3]>) {
         let (t, r, s) = node_trs_gltf(self.scene(), i);
+        // The inverse of the camera and light correction of `node_trs_zup` (Blender exporter rule).
+        let (own, parent) = cam_light_flags(self.scene(), i);
+        let loc = loc.map(|l| if parent { [l[0], -l[2], l[1]] } else { l });
+        let quat = quat.map(|q| {
+            let q = if parent { mul_qt_qtqt(&RX90, &q) } else { q };
+            if own { mul_qt_qtqt(&q, &RXM90) } else { q }
+        });
+        let scale = scale.map(|x| if own { [x[0], x[2], x[1]] } else { x });
         let t = loc.map(|l| [l[0], l[2], -l[1]]).unwrap_or(t);
         let r = quat.map(|q| [q[1], q[3], -q[2], q[0]]).unwrap_or(r);
         let s = scale.map(|x| [x[0], x[2], x[1]]).unwrap_or(s);
@@ -314,7 +430,8 @@ impl SceneData {
     /// Load a .glb or .gltf file.
     #[staticmethod]
     fn load(path: PathBuf) -> PyResult<SceneData> {
-        let s = Scene::load(&path).map_err(rt)?;
+        let mut s = Scene::load(&path).map_err(rt)?;
+        insert_import_root(&mut s);
         let base = path.parent().map(|p| p.to_path_buf()).unwrap_or_default();
         let mut sd = SceneData::from_scene(s, &base);
         if let Ok(bytes) = std::fs::read(&path) {
@@ -333,7 +450,8 @@ impl SceneData {
         let path = if path.is_absolute() { path } else { std::env::current_dir().map_err(rt)?.join(path) };
         let n0 = self.node_uids.len();
         if self.scene().nodes().is_empty() && self.scene().meshes().is_empty() {
-            let s = Scene::load(&path).map_err(rt)?;
+            let mut s = Scene::load(&path).map_err(rt)?;
+            insert_import_root(&mut s);
             self.ctx.scene = s;
             self.ctx.base = path.parent().map(|p| p.to_path_buf()).unwrap_or_default();
             self.slots.clear();
@@ -369,8 +487,8 @@ impl SceneData {
             let undo = crate::native_armature::rest_trs_begin(self)?;
             let copy = self.new_skin_copy(&opt);
             let r = match copy {
-                Ok(Some(c)) => c.save(&path).map_err(rt),
-                Ok(None) => self.ctx.scene.save(&path).map_err(rt),
+                Ok(Some(c)) => save_doc(&c, &path).map_err(rt),
+                Ok(None) => save_doc(&self.ctx.scene, &path).map_err(rt),
                 Err(e) => Err(e),
             };
             crate::native_armature::rest_trs_end(self, undo);
@@ -414,7 +532,7 @@ impl SceneData {
             copy.drop_unused_materials();
         }
         copy.drop_unused_meshes();
-        copy.save(&path).map_err(rt)
+        save_doc(&copy, &path).map_err(rt)
     }
     #[getter]
     fn source(&self) -> Option<String> {
@@ -790,6 +908,14 @@ impl SceneData {
         self.flush(&ExportOptions::default())
     }
     /// The node index of an object uid.
+    /// The Blender (Z-up) TRS of node `i`, with the camera and light axis correction.
+    pub fn node_trs_blender(&self, i: usize) -> ([f32; 3], [f32; 4], [f32; 3]) {
+        node_trs_zup(self.scene(), i)
+    }
+    /// Set the Blender (Z-up) TRS of node `i` (the inverse of `node_trs_blender`).
+    pub fn set_node_trs_blender(&mut self, i: usize, l: [f32; 3], q: [f32; 4], s: [f32; 3]) {
+        self.set_trs_zup(i, Some(l), Some(q), Some(s));
+    }
     pub fn node_of(&self, uid: u64) -> PyResult<usize> {
         self.node_index(uid)
     }

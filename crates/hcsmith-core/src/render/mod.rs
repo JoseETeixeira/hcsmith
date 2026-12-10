@@ -1,122 +1,22 @@
 //! Headless CPU raster: textured preview PNGs (orthographic, fitted camera) and contact sheets.
-//! No window, no GPU, no X/Wayland. `raster_tri` is the reusable triangle rasterizer (a bake crate
-//! can use it in UV space).
+//! No window, no GPU, no X/Wayland. `raster_tri` (raster.rs) is the reusable triangle rasterizer (a bake
+//! crate can use it in UV space). Module folder (M6 step 0): raster.rs (triangle raster), texture.rs
+//! (`Texture`, `TexCache`, sRGB), camera.rs (`Camera`: Blender camera rules), engines.rs (render engine table).
+
+pub mod camera;
+pub mod engines;
+mod raster;
+mod texture;
+
+pub use camera::Camera;
+pub use raster::{raster_tri, raster_tri_rows};
+pub use texture::{TexCache, Texture};
+use texture::{decode_cached, lin_to_srgb, srgb_to_lin};
 
 use crate::scene::{Scene, axes};
 use crate::{Error, Result};
 use glam::{DMat3, DVec2, DVec3, Vec3, Vec4};
-use std::collections::HashMap;
 use std::path::Path;
-
-/// Rasterize one triangle in pixel space (pixel centres at +0.5). Calls `f(x, y, bary)` for each
-/// covered pixel (top-left fill rule, both windings).
-pub fn raster_tri(w: usize, h: usize, p: [DVec2; 3], f: impl FnMut(usize, usize, [f64; 3])) {
-    raster_tri_rows(w, 0, h, p, f)
-}
-
-/// Like [`raster_tri`], but only rows `y0..y1` (for banded, parallel rasterization).
-pub fn raster_tri_rows(w: usize, y0: usize, y1: usize, p: [DVec2; 3], mut f: impl FnMut(usize, usize, [f64; 3])) {
-    let area = (p[1] - p[0]).perp_dot(p[2] - p[0]);
-    if area.abs() < 1e-12 || y1 <= y0 {
-        return;
-    }
-    let lo = p[0].min(p[1]).min(p[2]);
-    let hi = p[0].max(p[1]).max(p[2]);
-    let x0 = (lo.x.floor().max(0.0)) as i64;
-    let ya = (lo.y.floor().max(y0 as f64)) as i64;
-    let x1 = (hi.x.ceil().min(w as f64 - 1.0)) as i64;
-    let yb = (hi.y.ceil().min(y1 as f64 - 1.0)) as i64;
-    let inv = 1.0 / area;
-    for y in ya..=yb {
-        for x in x0..=x1 {
-            let q = DVec2::new(x as f64 + 0.5, y as f64 + 0.5);
-            let w0 = (p[2] - p[1]).perp_dot(q - p[1]) * inv;
-            let w1 = (p[0] - p[2]).perp_dot(q - p[2]) * inv;
-            let w2 = 1.0 - w0 - w1;
-            if w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0 {
-                f(x as usize, y as usize, [w0, w1, w2]);
-            }
-        }
-    }
-}
-
-/// Decoded RGBA8 image with bilinear, repeating lookup (returns linear RGBA when `srgb`).
-#[derive(Clone)]
-pub struct Texture {
-    pub w: usize,
-    pub h: usize,
-    pub px: Vec<[u8; 4]>,
-}
-
-fn srgb_to_lin(c: f32) -> f32 {
-    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
-}
-/// sRGB byte -> linear lookup table.
-fn srgb_lut() -> &'static [f32; 256] {
-    static LUT: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
-    LUT.get_or_init(|| std::array::from_fn(|i| srgb_to_lin(i as f32 / 255.0)))
-}
-
-/// Decoded textures by a hash of the encoded bytes (shared by all renders of the process, so a
-/// script with several render ops decodes each image once). Holds at most 16 images.
-fn decode_cached(bytes: &[u8]) -> Option<std::sync::Arc<Texture>> {
-    use std::hash::{Hash, Hasher};
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<HashMap<(u64, usize), std::sync::Arc<Texture>>>> = std::sync::OnceLock::new();
-    let mut hs = std::collections::hash_map::DefaultHasher::new();
-    bytes.hash(&mut hs);
-    let key = (hs.finish(), bytes.len());
-    let c = CACHE.get_or_init(Default::default);
-    if let Some(t) = c.lock().ok()?.get(&key) {
-        return Some(t.clone());
-    }
-    let t = std::sync::Arc::new(Texture::decode(bytes).ok()?);
-    if let Ok(mut m) = c.lock() {
-        if m.len() >= 16 {
-            m.clear();
-        }
-        m.insert(key, t.clone());
-    }
-    Some(t)
-}
-
-fn lin_to_srgb(c: f32) -> f32 {
-    let c = c.clamp(0.0, 1.0);
-    if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
-}
-
-impl Texture {
-    pub fn decode(bytes: &[u8]) -> Result<Texture> {
-        let img = image::load_from_memory(bytes)
-            .map_err(|e| Error::msg(format!("cannot decode image: {e}")))?
-            .to_rgba8();
-        let (w, h) = (img.width() as usize, img.height() as usize);
-        let px = img.pixels().map(|p| p.0).collect();
-        Ok(Texture { w, h, px })
-    }
-    pub fn sample(&self, uv: [f32; 2], srgb: bool) -> Vec4 {
-        let u = uv[0] - uv[0].floor();
-        let v = uv[1] - uv[1].floor();
-        let x = u * self.w as f32 - 0.5;
-        let y = v * self.h as f32 - 0.5;
-        let (xi, yi) = (x.floor(), y.floor());
-        let (fx, fy) = (x - xi, y - yi);
-        let lut = srgb_lut();
-        let get = |xx: i64, yy: i64| -> Vec4 {
-            let xx = xx.rem_euclid(self.w as i64) as usize;
-            let yy = yy.rem_euclid(self.h as i64) as usize;
-            let p = self.px[yy * self.w + xx];
-            if srgb {
-                Vec4::new(lut[p[0] as usize], lut[p[1] as usize], lut[p[2] as usize], p[3] as f32 / 255.0)
-            } else {
-                Vec4::new(p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0, p[3] as f32 / 255.0)
-            }
-        };
-        let (xi, yi) = (xi as i64, yi as i64);
-        let a = get(xi, yi).lerp(get(xi + 1, yi), fx);
-        let b = get(xi, yi + 1).lerp(get(xi + 1, yi + 1), fx);
-        a.lerp(b, fy)
-    }
-}
 
 /// Valid view names.
 pub const VIEWS: &[&str] = &["iso", "front", "back", "left", "right", "side", "top", "bottom"];
@@ -195,13 +95,6 @@ struct Tri {
 }
 
 /// Collect world-space Z-up triangles with shading data.
-/// Decoded textures by image index (reuse it across renders of the same scene).
-#[derive(Default)]
-pub struct TexCache {
-    pub map: HashMap<usize, usize>,
-    pub list: Vec<std::sync::Arc<Texture>>,
-}
-
 fn collect(scene: &Scene, objects: &str, cache: &mut TexCache, want_tex: bool) -> Result<Vec<Tri>> {
     let mut out = Vec::new();
     let TexCache { map: tex_map, list: textures } = cache;

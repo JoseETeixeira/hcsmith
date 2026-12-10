@@ -2147,8 +2147,6 @@ fn vert_collapse_is_degenerate(bm: &BMesh, v: u32) -> bool {
 fn dissolve_limit_exec(bm: &mut BMesh, angle_limit: f32, do_dissolve_boundaries: bool, delimit: i32, verts: &[u32], edges: &[u32]) -> Vec<u32> {
     use super::heap::{Heap, HeapNode};
     const FACE_NEW: u16 = 4;
-    let angle_max = std::f32::consts::FRAC_PI_2;
-    let angle_limit = if angle_max < angle_limit { angle_max } else { angle_limit };
     let angle_limit_cos_neg = -angle_limit.cos();
     let mut vinput: Vec<u32> = verts.to_vec();
     let mut d = DelimitData { delimit, uv_layers: Vec::new() };
@@ -2331,7 +2329,17 @@ fn dissolve_limit_exec(bm: &mut BMesh, angle_limit: f32, do_dissolve_boundaries:
 
 /// `bmesh.ops.dissolve_limit(bm, angle_limit, use_dissolve_boundaries, verts, edges, delimit)`.
 pub fn dissolve_limit(bm: &mut BMesh, angle_limit: f32, use_dissolve_boundaries: bool, delimit: i32, verts: &[u32], edges: &[u32]) -> Vec<u32> {
+    // bmo_dissolve_limit_exec: min_ff(M_PI_2, angle_limit).
+    let angle_max = std::f32::consts::FRAC_PI_2;
+    let angle_limit = if angle_max < angle_limit { angle_max } else { angle_limit };
     exec(bm, NORMALS_CALC, |bm| dissolve_limit_exec(bm, angle_limit, use_dissolve_boundaries, delimit, verts, edges))
+}
+
+/// `BM_mesh_decimate_dissolve` (the Decimate modifier, mode DISSOLVE): all vertices and edges in
+/// iteration order, no angle clamp, no normal update (lane MS-A).
+pub fn decimate_dissolve(bm: &mut BMesh, angle_limit: f32, use_dissolve_boundaries: bool, delimit: i32) {
+    let (verts, edges) = (bm.verts(), bm.edges());
+    exec(bm, 0, |bm| dissolve_limit_exec(bm, angle_limit, use_dissolve_boundaries, delimit, &verts, &edges));
 }
 
 fn op_dissolve_limit(bm: &mut BMesh, args: &Value) -> Result<Value, String> {

@@ -20,6 +20,7 @@ pub mod inspect;
 pub mod kdopbvh;
 pub mod kdtree;
 pub mod mesh;
+pub mod modstack;
 pub mod polyfill;
 pub mod predicates;
 pub mod model;

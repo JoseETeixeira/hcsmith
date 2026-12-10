@@ -136,6 +136,11 @@ pub fn boundary_loops(tris: &[[u32; 3]]) -> Vec<Vec<u32>> {
             next.entry(from).or_default().push(to);
         }
     }
+    // The edge map is a HashMap (random order per process). Sort the outgoing lists so that the walk at a vertex
+    // with more than one boundary edge (and so the loops) is the same in every run. `pop` takes the smallest id.
+    for l in next.values_mut() {
+        l.sort_unstable_by(|a, b| b.cmp(a));
+    }
     let mut loops = Vec::new();
     let mut starts: Vec<u32> = next.keys().copied().collect();
     starts.sort_unstable();
@@ -174,4 +179,22 @@ pub fn boundary_loops(tris: &[[u32; 3]]) -> Vec<Vec<u32>> {
         }
     }
     loops
+}
+
+#[cfg(test)]
+mod tests {
+    use super::boundary_loops;
+
+    /// Two bow-tie fans: vertices 0 and 5 have more than one outgoing boundary edge. Before the sort, the walk order
+    /// came from the HashMap order, which changes for each map instance.
+    #[test]
+    fn boundary_loops_same_in_every_run() {
+        let tris: Vec<[u32; 3]> =
+            vec![[0, 1, 2], [0, 3, 4], [0, 6, 7], [5, 8, 9], [5, 10, 11], [5, 12, 13], [2, 1, 5], [4, 3, 5]];
+        let first = boundary_loops(&tris);
+        assert!(!first.is_empty());
+        for _ in 0..20 {
+            assert_eq!(boundary_loops(&tris), first);
+        }
+    }
 }

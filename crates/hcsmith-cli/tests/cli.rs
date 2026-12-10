@@ -285,6 +285,38 @@ fn sculpt_guide_example_runs() {
     assert!((r["target_displacement"]["reached_m"].as_f64().unwrap() - 0.006).abs() <= 0.006 * 0.02, "{r}");
 }
 
+/// Smoke round finding: path_displacement.ok was false when the surface between far-apart vertices was less deep
+/// than asked, while the vertices were exact. ok now uses the vertex nearest to each path point; the surface
+/// values stay as information (surface_ok).
+#[test]
+fn sculpt_displace_ok_uses_the_nearest_vertex() {
+    let grid = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/sculpt/grid64.glb");
+    let run = |hardness: f64| {
+        let ops = serde_json::json!([
+            {"op": "load", "path": grid},
+            {"op": "sculpt_displace", "object": "grid", "path_m": [[-0.3, -0.21, 0.0], [0.27, 0.33, 0.0]], "radius_m": 0.03,
+             "displacement_m": -0.005, "hardness": hardness}
+        ]);
+        let out = bin().args(["run", "-e", &ops.to_string()]).output().unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        let last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+        last["result"].clone()
+    };
+    // flat bottom: the vertices are exact, the surface line between them is not
+    let r = run(0.4);
+    let p = &r["path_displacement"];
+    assert_eq!(p["ok"], true, "{r}");
+    assert_eq!(p["surface_ok"], false, "{r}");
+    assert_eq!(r["self_check"]["ok"], true, "{r}");
+    for k in ["min_m", "max_m"] {
+        assert!((p["nearest_vertex"][k].as_f64().unwrap() + 0.005).abs() <= 1e-6, "{r}");
+    }
+    // smooth falloff without a flat bottom: the nearest vertices are also less deep, so ok stays false
+    let r = run(0.0);
+    assert_eq!(r["path_displacement"]["ok"], false, "{r}");
+    assert_eq!(r["self_check"]["ok"], false, "{r}");
+}
+
 /// Round 5c finding: a crease stroke with target_displacement_m gave about half depth at the path ends and reported
 /// the peak. Now the result reports min, mean and max along the path, and the ends hold the depth.
 #[test]

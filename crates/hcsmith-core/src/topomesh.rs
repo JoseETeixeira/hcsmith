@@ -362,6 +362,11 @@ pub struct TopoMesh {
     /// Material slots: scene material index, or None for an empty slot.
     pub materials: Vec<Option<usize>>,
     pub uv_layers: Vec<UvLayer>,
+    /// The active UV map (Blender 5.2 keeps it by name): None gives the first map; `Some("")` is
+    /// "no active map" (`uv_layers.active = None`). See `uv_active_index`.
+    pub uv_active: Option<String>,
+    /// The render (default) UV map, with the same rule as `uv_active`.
+    pub uv_default: Option<String>,
     pub color_layers: Vec<ColorLayer>,
     /// glTF NORMAL of each vertex (the importer sets custom normals from them).
     pub vertex_normals: Option<Vec<[f32; 3]>>,
@@ -375,6 +380,30 @@ pub struct TopoMesh {
     pub dverts: Vec<Vec<(u32, f32)>>,
     pub shape_keys: Vec<ShapeKey>,
     pub extras: Option<Value>,
+    /// The builtin layers `sharp_edge`, `sharp_face` and `material_index` that exist on the mesh
+    /// also with 0 items (a Blender `CustomData` layer stays on an empty domain). A layer with
+    /// values for each item of its domain is present also without the flag; see `has_sharp_edge`.
+    pub builtin_present: BuiltinLayers,
+}
+
+/// Bit set of builtin layers (`TopoMesh::builtin_present`). `Default` = no layer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BuiltinLayers(pub u8);
+
+impl BuiltinLayers {
+    pub const SHARP_EDGE: u8 = 1;
+    pub const SHARP_FACE: u8 = 2;
+    pub const MATERIAL_INDEX: u8 = 4;
+    pub fn has(self, layer: u8) -> bool {
+        self.0 & layer != 0
+    }
+    pub fn set(&mut self, layer: u8, on: bool) {
+        if on {
+            self.0 |= layer;
+        } else {
+            self.0 &= !layer;
+        }
+    }
 }
 
 /// How a glTF mesh came into a `TopoMesh` (for byte-identical save of unchanged meshes).
@@ -535,12 +564,148 @@ fn is_quad_flip_first_third(v1: [f32; 3], v2: [f32; 3], v3: [f32; 3], v4: [f32; 
 }
 
 impl TopoMesh {
+    fn uv_named_index(&self, name: &Option<String>) -> Option<usize> {
+        match name {
+            None => (!self.uv_layers.is_empty()).then_some(0),
+            Some(n) if n.is_empty() => None,
+            // A name that a layer change removed falls back to the first map.
+            Some(n) => self.uv_layers.iter().position(|l| &l.name == n).or((!self.uv_layers.is_empty()).then_some(0)),
+        }
+    }
+
+    /// Index of the active UV map (`uv_layers.active_index`), or None (-1).
+    pub fn uv_active_index(&self) -> Option<usize> {
+        self.uv_named_index(&self.uv_active)
+    }
+
+    /// Index of the render UV map (`MeshUVLoopLayer.active_render`), or None.
+    pub fn uv_default_index(&self) -> Option<usize> {
+        self.uv_named_index(&self.uv_default)
+    }
+
+    /// Add a UV map (`ED_mesh_uv_add`): `init` copies the active map (else zeros). The new map becomes
+    /// the active map and the render map when the mesh has none.
+    pub fn uv_add(&mut self, name: &str, init: bool) -> usize {
+        let n = self.corners_len();
+        let data = match (init, self.uv_active_index()) {
+            (true, Some(a)) => self.uv_layers[a].data.clone(),
+            (true, None) => self.uv_reset_layout(),
+            _ => vec![[0.0; 2]; n],
+        };
+        let had_active = self.uv_active_index().is_some();
+        let had_default = self.uv_default_index().is_some();
+        self.uv_layers.push(UvLayer { name: name.to_string(), data });
+        if !had_active {
+            self.uv_active = Some(name.to_string());
+        }
+        if !had_default {
+            self.uv_default = Some(name.to_string());
+        }
+        self.uv_layers.len() - 1
+    }
+
+    /// `ED_mesh_uv_loop_reset`: the default UVs of a new map that copies no map. Triangles (0,0),
+    /// (1,0), (1,1); quads (0,0), (1,0), (1,1), (0,1); larger faces a circle of radius 0.5.
+    fn uv_reset_layout(&self) -> Vec<[f32; 2]> {
+        let mut out = vec![[0.0f32; 2]; self.corners_len()];
+        for f in 0..self.faces_len() {
+            let r = self.face(f);
+            let len = r.len();
+            let fuv = &mut out[r.start..r.start + len];
+            match len {
+                3 => {
+                    fuv[0] = [0.0, 0.0];
+                    fuv[1] = [1.0, 0.0];
+                    fuv[2] = [1.0, 1.0];
+                }
+                4 => {
+                    fuv[0] = [0.0, 0.0];
+                    fuv[1] = [1.0, 0.0];
+                    fuv[2] = [1.0, 1.0];
+                    fuv[3] = [0.0, 1.0];
+                }
+                n if n > 4 => {
+                    let mut fac = 0.0f32;
+                    let dfac = 1.0f32 / n as f32 * (std::f32::consts::PI * 2.0);
+                    for uv in fuv.iter_mut() {
+                        *uv = [0.5 * fac.sin() + 0.5, 0.5 * fac.cos() + 0.5];
+                        fac += dfac;
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// Remove a UV map. When it was the active (or render) map, the map at the same index (or the
+    /// last map) takes its place (Blender 5.2, measured).
+    pub fn uv_remove(&mut self, i: usize) {
+        let act = self.uv_active_index();
+        let def = self.uv_default_index();
+        let explicit_none = |v: &Option<String>| matches!(v, Some(n) if n.is_empty());
+        let (act_none, def_none) = (explicit_none(&self.uv_active), explicit_none(&self.uv_default));
+        let act_name = act.map(|a| self.uv_layers[a].name.clone());
+        let def_name = def.map(|a| self.uv_layers[a].name.clone());
+        self.uv_layers.remove(i);
+        let n = self.uv_layers.len();
+        let next = |old: Option<usize>, name: Option<String>, none: bool| -> Option<String> {
+            if none {
+                return Some(String::new());
+            }
+            match old {
+                Some(o) if o == i => (n > 0).then(|| self.uv_layers[i.min(n - 1)].name.clone()),
+                _ => name,
+            }
+        };
+        self.uv_active = next(act, act_name, act_none);
+        self.uv_default = next(def, def_name, def_none);
+    }
+
     pub fn new(name: &str) -> TopoMesh {
         TopoMesh { name: name.to_string(), face_offsets: vec![0], ..Default::default() }
     }
 
     pub fn verts_len(&self) -> usize {
         self.positions.len()
+    }
+
+    /// The mesh has a `sharp_edge` layer: one value for each edge, and the layer is not empty or
+    /// has the flag (present on an empty edge domain).
+    pub fn has_sharp_edge(&self) -> bool {
+        self.sharp_edge.len() == self.edges.len() && (!self.sharp_edge.is_empty() || self.builtin_present.has(BuiltinLayers::SHARP_EDGE))
+    }
+    /// The mesh has a `sharp_face` layer (as `has_sharp_edge`, on the face domain).
+    pub fn has_sharp_face(&self) -> bool {
+        self.sharp_face.len() == self.faces_len() && (!self.sharp_face.is_empty() || self.builtin_present.has(BuiltinLayers::SHARP_FACE))
+    }
+    /// The mesh has a `material_index` layer (as `has_sharp_edge`, on the face domain).
+    pub fn has_material_index(&self) -> bool {
+        self.material_index.len() == self.faces_len() && (!self.material_index.is_empty() || self.builtin_present.has(BuiltinLayers::MATERIAL_INDEX))
+    }
+    /// Set the `sharp_edge` layer and its flag.
+    pub fn set_sharp_edge(&mut self, v: Vec<bool>) {
+        self.sharp_edge = v;
+        self.builtin_present.set(BuiltinLayers::SHARP_EDGE, true);
+    }
+    /// Remove the `sharp_edge` layer and its flag.
+    pub fn remove_sharp_edge(&mut self) {
+        self.sharp_edge.clear();
+        self.builtin_present.set(BuiltinLayers::SHARP_EDGE, false);
+    }
+    /// Importers: set the flag of each builtin layer that has a value other than the default
+    /// (the layers that `Mesh.attributes` lists for a mesh with items).
+    pub fn mark_builtin_present_from_values(&mut self) {
+        let nf = self.faces_len();
+        if self.sharp_edge.len() == self.edges.len() && !self.sharp_edge.is_empty() {
+            self.builtin_present.set(BuiltinLayers::SHARP_EDGE, true);
+        }
+        if self.sharp_face.len() == nf && self.sharp_face.iter().any(|&x| x) {
+            self.builtin_present.set(BuiltinLayers::SHARP_FACE, true);
+        }
+        if self.material_index.len() == nf && self.material_index.iter().any(|&x| x != 0) {
+            self.builtin_present.set(BuiltinLayers::MATERIAL_INDEX, true);
+        }
     }
     pub fn faces_len(&self) -> usize {
         self.face_offsets.len().saturating_sub(1)
@@ -597,7 +762,7 @@ impl TopoMesh {
         } else {
             None
         };
-        let had_sharp = !self.sharp_edge.is_empty();
+        let had_sharp = !self.sharp_edge.is_empty() || self.has_sharp_edge();
         let nmaps = edge_map_count(self.faces_len());
         let mask = nmaps - 1;
         let mut maps: Vec<EdgeSet> = (0..nmaps).map(|_| EdgeSet::default()).collect();
@@ -1111,6 +1276,11 @@ impl TopoMesh {
     }
 
     fn append_with(&mut self, o: &TopoMesh, merge_slots: bool) {
+        // A mesh without UV maps takes the active and render map names of the appended mesh.
+        if self.uv_layers.is_empty() {
+            self.uv_active = o.uv_active.clone();
+            self.uv_default = o.uv_default.clone();
+        }
         let vo = self.positions.len() as u32;
         let eo = self.edges.len() as u32;
         let co = self.corner_verts.len() as u32;
@@ -1118,9 +1288,11 @@ impl TopoMesh {
         let ncorner_o = o.corner_verts.len();
         let nv_self = self.positions.len();
         let nf_self = self.faces_len();
+        // The joined mesh has the builtin layers of both meshes (copies keep the flags).
+        self.builtin_present.0 |= o.builtin_present.0;
         self.positions.extend_from_slice(&o.positions);
         let ne_self = self.edges.len();
-        if !self.sharp_edge.is_empty() || !o.sharp_edge.is_empty() {
+        if !self.sharp_edge.is_empty() || !o.sharp_edge.is_empty() || self.has_sharp_edge() || o.has_sharp_edge() {
             if self.sharp_edge.len() != ne_self {
                 self.sharp_edge = vec![false; ne_self];
             }
@@ -1776,7 +1948,7 @@ impl TopoMesh {
         self.sharp_face = fsrc.iter().map(|&f| *self.sharp_face.get(f).unwrap_or(&false)).collect();
         self.face_offsets = offs;
         self.corner_verts = cv;
-        if !self.sharp_edge.is_empty() {
+        if !self.sharp_edge.is_empty() || self.has_sharp_edge() {
             self.sharp_edge.resize(ne_old, false);
             self.sharp_edge.extend(std::iter::repeat_n(false, new_edges.len()));
         }
@@ -2136,17 +2308,28 @@ impl TopoMesh {
     /// each vertex when `use_vertices`) as `custom_normal` data. Zero vectors take the default
     /// normal. Corner mode can add sharp edges so that the fans fit the given normals.
     pub fn set_custom_normals(&mut self, normals: &[[f32; 3]], use_vertices: bool) {
-        let nc = self.corner_verts.len();
         if self.faces_len() == 0 {
             return;
         }
         // mesh_set_custom_normals*: normalize_vecs (math::normalize).
-        let mut custom: Vec<[f32; 3]> = normals.iter().map(|&n| math_normalize(n)).collect();
+        self.normals_corner_custom_set(normals.iter().map(|&n| math_normalize(n)).collect(), use_vertices);
+    }
+
+    /// Blender `bke::mesh::normals_corner_custom_set` (and `..._from_verts` when `use_vertices`):
+    /// the same as [`TopoMesh::set_custom_normals`], but without its normalize step (the data
+    /// transfer post-process of `data_transfer.cc` calls it like this).
+    pub fn normals_corner_custom_set(&mut self, mut custom: Vec<[f32; 3]>, use_vertices: bool) {
+        let nc = self.corner_verts.len();
+        if self.faces_len() == 0 {
+            return;
+        }
         let fnorm: Vec<[f32; 3]> = (0..self.faces_len()).map(|f| self.face_normal_true(f)).collect();
         let clnors_old: Vec<[i16; 2]> = self.custom_normals.clone().unwrap_or_else(|| vec![[0, 0]; nc]);
         if self.sharp_edge.len() != self.edges.len() {
             self.sharp_edge = vec![false; self.edges.len()];
         }
+        // mesh_set_custom_normals: `lookup_or_add_for_write_span<bool>("sharp_edge")`.
+        self.builtin_present.set(BuiltinLayers::SHARP_EDGE, true);
         let mut sharp_edges = self.sharp_edge.clone();
         let (corner_normals, sp) = self.normals_calc_corners(&fnorm, &sharp_edges, Some(&clnors_old), true);
         let mut sp = sp.unwrap();
@@ -3386,6 +3569,8 @@ pub fn from_gltf_with(scene: &Scene, mesh: usize, skin: Option<usize>, opt: &Imp
         mat_idx = vec![0; nf];
     }
     m.material_index = mat_idx;
+    // mesh.py writes `material_index` only when a primitive has a material (`has_materials`).
+    m.builtin_present.set(BuiltinLayers::MATERIAL_INDEX, any_material);
     for (i, data) in uvs.into_iter().enumerate() {
         let name = if i == 0 { "UVMap".to_string() } else { format!("UVMap.{i:03}") };
         m.uv_layers.push(UvLayer { name, data });
@@ -3408,6 +3593,8 @@ pub fn from_gltf_with(scene: &Scene, mesh: usize, skin: Option<usize>, opt: &Imp
     let nv = m.positions.len();
     let _ = nv;
     m.sharp_face = vec![true; nf];
+    // mesh.py always writes `use_smooth` (the `sharp_face` layer).
+    m.builtin_present.set(BuiltinLayers::SHARP_FACE, true);
     if has_normals {
         let mut f0 = 0;
         for (pi, &pf) in prim_faces.iter().enumerate() {

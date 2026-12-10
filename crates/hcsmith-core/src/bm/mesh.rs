@@ -408,6 +408,9 @@ pub struct MeshMeta {
     pub attr_order: Vec<(String, AttrDomain)>,
     /// Color layers in `TopoMesh.color_layers` order: (name, domain).
     pub color_order: Vec<(String, Domain)>,
+    /// `TopoMesh.uv_active` and `uv_default` (Blender keeps them in the `Mesh`).
+    pub uv_active: Option<String>,
+    pub uv_default: Option<String>,
 }
 
 /// `BMesh`.
@@ -1676,6 +1679,8 @@ impl BMesh {
                 extras: m.extras.clone(),
                 attr_order: m.attrs.iter().map(|a| (a.name.clone(), a.domain)).collect(),
                 color_order: m.color_layers.iter().map(|c| (c.name.clone(), c.domain)).collect(),
+                uv_active: m.uv_active.clone(),
+                uv_default: m.uv_default.clone(),
             };
         }
         if nv == 0 && !is_new {
@@ -1888,9 +1893,15 @@ impl BMesh {
         m.sharp_face = fs.iter().map(|&f| self.f[f].hflag & SMOOTH == 0).collect();
         let need_sharp_edge = es.iter().any(|&e| self.e[e].hflag & SMOOTH == 0);
         m.sharp_edge = if need_sharp_edge { es.iter().map(|&e| self.e[e].hflag & SMOOTH == 0).collect() } else { Vec::new() };
+        // BM_mesh_bm_to_me writes a builtin layer only when a value is not the default.
+        m.builtin_present.set(crate::topomesh::BuiltinLayers::SHARP_EDGE, need_sharp_edge);
+        m.builtin_present.set(crate::topomesh::BuiltinLayers::SHARP_FACE, m.sharp_face.iter().any(|&x| x));
+        m.builtin_present.set(crate::topomesh::BuiltinLayers::MATERIAL_INDEX, m.material_index.iter().any(|&x| x != 0));
         m.materials = self.meta.materials.clone();
         m.vertex_groups = self.meta.vertex_groups.clone();
         m.extras = self.meta.extras.clone();
+        m.uv_active = self.meta.uv_active.clone();
+        m.uv_default = self.meta.uv_default.clone();
         let gather = |cd: &CustomData, li: usize, slots: &[u32]| -> Vec<u32> {
             let l = &cd.layers[li];
             let mut out = Vec::with_capacity(slots.len() * l.comps);

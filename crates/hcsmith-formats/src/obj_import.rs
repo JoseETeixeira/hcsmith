@@ -838,6 +838,7 @@ fn create_mesh(g: &mut Geometry, gv: &GlobalVertices, opt: &ObjImportOptions) ->
     if use_vgroups {
         m.vertex_groups = vgroups.clone();
     }
+    m.mark_builtin_present_from_values();
     Some((m, vgroups))
 }
 

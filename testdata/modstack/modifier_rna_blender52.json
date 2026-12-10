@@ -1,0 +1,4337 @@
+{
+ "common": [
+  "execution_time",
+  "is_active",
+  "is_override_data",
+  "name",
+  "persistent_uid",
+  "show_expanded",
+  "show_in_editmode",
+  "show_on_cage",
+  "show_render",
+  "show_viewport",
+  "type",
+  "use_apply_on_spline",
+  "use_pin_to_last"
+ ],
+ "types": {
+  "ARMATURE": {
+   "class": "ArmatureModifier",
+   "name": "x",
+   "props": {
+    "execution_time": {
+     "default": 0.0,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": true,
+     "subtype": "TIME_ABSOLUTE",
+     "type": "FLOAT"
+    },
+    "invert_vertex_group": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_active": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_override_data": {
+     "default": false,
+     "readonly": true,
+     "type": "BOOLEAN"
+    },
+    "name": {
+     "default": "x",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "object": {
+     "default": null,
+     "fixed_type": "Object",
+     "readonly": false,
+     "type": "POINTER"
+    },
+    "persistent_uid": {
+     "default": 312629205,
+     "max": 2147483647,
+     "min": -2147483648,
+     "readonly": true,
+     "type": "INT"
+    },
+    "show_expanded": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_in_editmode": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_on_cage": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_render": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_viewport": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "type": {
+     "default": "ARMATURE",
+     "flag": false,
+     "items": [
+      "GREASE_PENCIL_VERTEX_WEIGHT_PROXIMITY",
+      "DATA_TRANSFER",
+      "MESH_CACHE",
+      "MESH_SEQUENCE_CACHE",
+      "NORMAL_EDIT",
+      "WEIGHTED_NORMAL",
+      "UV_PROJECT",
+      "UV_WARP",
+      "VERTEX_WEIGHT_EDIT",
+      "VERTEX_WEIGHT_MIX",
+      "VERTEX_WEIGHT_PROXIMITY",
+      "GREASE_PENCIL_COLOR",
+      "GREASE_PENCIL_TINT",
+      "GREASE_PENCIL_OPACITY",
+      "GREASE_PENCIL_VERTEX_WEIGHT_ANGLE",
+      "GREASE_PENCIL_TIME",
+      "GREASE_PENCIL_TEXTURE",
+      "ARRAY",
+      "BEVEL",
+      "BOOLEAN",
+      "BUILD",
+      "DECIMATE",
+      "EDGE_SPLIT",
+      "NODES",
+      "MASK",
+      "MIRROR",
+      "MESH_TO_VOLUME",
+      "MULTIRES",
+      "REMESH",
+      "SCREW",
+      "SKIN",
+      "SOLIDIFY",
+      "SUBSURF",
+      "TRIANGULATE",
+      "VOLUME_TO_MESH",
+      "WELD",
+      "WIREFRAME",
+      "GREASE_PENCIL_ARRAY",
+      "GREASE_PENCIL_BUILD",
+      "GREASE_PENCIL_LENGTH",
+      "LINEART",
+      "GREASE_PENCIL_MIRROR",
+      "GREASE_PENCIL_MULTIPLY",
+      "GREASE_PENCIL_SIMPLIFY",
+      "GREASE_PENCIL_SUBDIV",
+      "GREASE_PENCIL_ENVELOPE",
+      "GREASE_PENCIL_OUTLINE",
+      "ARMATURE",
+      "CAST",
+      "CURVE",
+      "DISPLACE",
+      "HOOK",
+      "LAPLACIANDEFORM",
+      "LATTICE",
+      "MESH_DEFORM",
+      "SHRINKWRAP",
+      "SIMPLE_DEFORM",
+      "SMOOTH",
+      "CORRECTIVE_SMOOTH",
+      "LAPLACIANSMOOTH",
+      "SURFACE_DEFORM",
+      "WARP",
+      "WAVE",
+      "VOLUME_DISPLACE",
+      "GREASE_PENCIL_HOOK",
+      "GREASE_PENCIL_NOISE",
+      "GREASE_PENCIL_OFFSET",
+      "GREASE_PENCIL_SMOOTH",
+      "GREASE_PENCIL_THICKNESS",
+      "GREASE_PENCIL_LATTICE",
+      "GREASE_PENCIL_DASH",
+      "GREASE_PENCIL_ARMATURE",
+      "GREASE_PENCIL_SHRINKWRAP",
+      "CLOTH",
+      "COLLISION",
+      "DYNAMIC_PAINT",
+      "EXPLODE",
+      "FLUID",
+      "OCEAN",
+      "PARTICLE_INSTANCE",
+      "PARTICLE_SYSTEM",
+      "SOFT_BODY",
+      "SURFACE"
+     ],
+     "readonly": true,
+     "type": "ENUM"
+    },
+    "use_apply_on_spline": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_bone_envelopes": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_deform_preserve_volume": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_multi_modifier": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_pin_to_last": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_vertex_groups": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "vertex_group": {
+     "default": "",
+     "readonly": false,
+     "type": "STRING"
+    }
+   }
+  },
+  "BEVEL": {
+   "class": "BevelModifier",
+   "name": "x",
+   "props": {
+    "affect": {
+     "default": "EDGES",
+     "flag": false,
+     "items": [
+      "VERTICES",
+      "EDGES"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "angle_limit": {
+     "default": 0.5235987901687622,
+     "max": 3.1415927410125732,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "ANGLE",
+     "type": "FLOAT"
+    },
+    "custom_profile": {
+     "default": null,
+     "fixed_type": "CurveProfile",
+     "readonly": true,
+     "type": "POINTER"
+    },
+    "edge_weight": {
+     "default": "bevel_weight_edge",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "execution_time": {
+     "default": 0.0,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": true,
+     "subtype": "TIME_ABSOLUTE",
+     "type": "FLOAT"
+    },
+    "face_strength_mode": {
+     "default": "FSTR_NONE",
+     "flag": false,
+     "items": [
+      "FSTR_NONE",
+      "FSTR_NEW",
+      "FSTR_AFFECTED",
+      "FSTR_ALL"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "harden_normals": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "invert_vertex_group": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_active": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_override_data": {
+     "default": false,
+     "readonly": true,
+     "type": "BOOLEAN"
+    },
+    "limit_method": {
+     "default": "ANGLE",
+     "flag": false,
+     "items": [
+      "NONE",
+      "ANGLE",
+      "WEIGHT",
+      "VGROUP"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "loop_slide": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "mark_seam": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "mark_sharp": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "material": {
+     "default": -1,
+     "max": 32767,
+     "min": -1,
+     "readonly": false,
+     "type": "INT"
+    },
+    "miter_inner": {
+     "default": "MITER_SHARP",
+     "flag": false,
+     "items": [
+      "MITER_SHARP",
+      "MITER_ARC"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "miter_outer": {
+     "default": "MITER_SHARP",
+     "flag": false,
+     "items": [
+      "MITER_SHARP",
+      "MITER_PATCH",
+      "MITER_ARC"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "name": {
+     "default": "x",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "offset_type": {
+     "default": "OFFSET",
+     "flag": false,
+     "items": [
+      "OFFSET",
+      "WIDTH",
+      "DEPTH",
+      "PERCENT",
+      "ABSOLUTE"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "persistent_uid": {
+     "default": 1277244409,
+     "max": 2147483647,
+     "min": -2147483648,
+     "readonly": true,
+     "type": "INT"
+    },
+    "profile": {
+     "default": 0.5,
+     "max": 1.0,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "FACTOR",
+     "type": "FLOAT"
+    },
+    "profile_type": {
+     "default": "SUPERELLIPSE",
+     "flag": false,
+     "items": [
+      "SUPERELLIPSE",
+      "CUSTOM"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "segments": {
+     "default": 1,
+     "max": 1000,
+     "min": 1,
+     "readonly": false,
+     "type": "INT"
+    },
+    "show_expanded": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_in_editmode": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_on_cage": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_render": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_viewport": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "spread": {
+     "default": 0.10000000149011612,
+     "max": 3.4028234663852886e+38,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "DISTANCE",
+     "type": "FLOAT"
+    },
+    "type": {
+     "default": "BEVEL",
+     "flag": false,
+     "items": [
+      "GREASE_PENCIL_VERTEX_WEIGHT_PROXIMITY",
+      "DATA_TRANSFER",
+      "MESH_CACHE",
+      "MESH_SEQUENCE_CACHE",
+      "NORMAL_EDIT",
+      "WEIGHTED_NORMAL",
+      "UV_PROJECT",
+      "UV_WARP",
+      "VERTEX_WEIGHT_EDIT",
+      "VERTEX_WEIGHT_MIX",
+      "VERTEX_WEIGHT_PROXIMITY",
+      "GREASE_PENCIL_COLOR",
+      "GREASE_PENCIL_TINT",
+      "GREASE_PENCIL_OPACITY",
+      "GREASE_PENCIL_VERTEX_WEIGHT_ANGLE",
+      "GREASE_PENCIL_TIME",
+      "GREASE_PENCIL_TEXTURE",
+      "ARRAY",
+      "BEVEL",
+      "BOOLEAN",
+      "BUILD",
+      "DECIMATE",
+      "EDGE_SPLIT",
+      "NODES",
+      "MASK",
+      "MIRROR",
+      "MESH_TO_VOLUME",
+      "MULTIRES",
+      "REMESH",
+      "SCREW",
+      "SKIN",
+      "SOLIDIFY",
+      "SUBSURF",
+      "TRIANGULATE",
+      "VOLUME_TO_MESH",
+      "WELD",
+      "WIREFRAME",
+      "GREASE_PENCIL_ARRAY",
+      "GREASE_PENCIL_BUILD",
+      "GREASE_PENCIL_LENGTH",
+      "LINEART",
+      "GREASE_PENCIL_MIRROR",
+      "GREASE_PENCIL_MULTIPLY",
+      "GREASE_PENCIL_SIMPLIFY",
+      "GREASE_PENCIL_SUBDIV",
+      "GREASE_PENCIL_ENVELOPE",
+      "GREASE_PENCIL_OUTLINE",
+      "ARMATURE",
+      "CAST",
+      "CURVE",
+      "DISPLACE",
+      "HOOK",
+      "LAPLACIANDEFORM",
+      "LATTICE",
+      "MESH_DEFORM",
+      "SHRINKWRAP",
+      "SIMPLE_DEFORM",
+      "SMOOTH",
+      "CORRECTIVE_SMOOTH",
+      "LAPLACIANSMOOTH",
+      "SURFACE_DEFORM",
+      "WARP",
+      "WAVE",
+      "VOLUME_DISPLACE",
+      "GREASE_PENCIL_HOOK",
+      "GREASE_PENCIL_NOISE",
+      "GREASE_PENCIL_OFFSET",
+      "GREASE_PENCIL_SMOOTH",
+      "GREASE_PENCIL_THICKNESS",
+      "GREASE_PENCIL_LATTICE",
+      "GREASE_PENCIL_DASH",
+      "GREASE_PENCIL_ARMATURE",
+      "GREASE_PENCIL_SHRINKWRAP",
+      "CLOTH",
+      "COLLISION",
+      "DYNAMIC_PAINT",
+      "EXPLODE",
+      "FLUID",
+      "OCEAN",
+      "PARTICLE_INSTANCE",
+      "PARTICLE_SYSTEM",
+      "SOFT_BODY",
+      "SURFACE"
+     ],
+     "readonly": true,
+     "type": "ENUM"
+    },
+    "use_apply_on_spline": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_clamp_overlap": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_pin_to_last": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "vertex_group": {
+     "default": "",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "vertex_weight": {
+     "default": "bevel_weight_vert",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "vmesh_method": {
+     "default": "ADJ",
+     "flag": false,
+     "items": [
+      "ADJ",
+      "CUTOFF"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "width": {
+     "default": 0.10000000149011612,
+     "max": 3.4028234663852886e+38,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "DISTANCE",
+     "type": "FLOAT"
+    },
+    "width_pct": {
+     "default": 0.10000000149011612,
+     "max": 3.4028234663852886e+38,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "PERCENTAGE",
+     "type": "FLOAT"
+    }
+   }
+  },
+  "BOOLEAN": {
+   "class": "BooleanModifier",
+   "name": "x",
+   "props": {
+    "collection": {
+     "default": null,
+     "fixed_type": "Collection",
+     "readonly": false,
+     "type": "POINTER"
+    },
+    "debug_options": {
+     "default": [],
+     "flag": true,
+     "items": [
+      "SEPARATE",
+      "NO_DISSOLVE",
+      "NO_CONNECT_REGIONS"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "double_threshold": {
+     "default": 9.999999974752427e-07,
+     "max": 1.0,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "DISTANCE",
+     "type": "FLOAT"
+    },
+    "execution_time": {
+     "default": 0.0,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": true,
+     "subtype": "TIME_ABSOLUTE",
+     "type": "FLOAT"
+    },
+    "is_active": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_override_data": {
+     "default": false,
+     "readonly": true,
+     "type": "BOOLEAN"
+    },
+    "material_mode": {
+     "default": "INDEX",
+     "flag": false,
+     "items": [
+      "INDEX",
+      "TRANSFER"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "name": {
+     "default": "x",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "object": {
+     "default": null,
+     "fixed_type": "Object",
+     "readonly": false,
+     "type": "POINTER"
+    },
+    "operand_type": {
+     "default": "OBJECT",
+     "flag": false,
+     "items": [
+      "OBJECT",
+      "COLLECTION"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "operation": {
+     "default": "DIFFERENCE",
+     "flag": false,
+     "items": [
+      "INTERSECT",
+      "UNION",
+      "DIFFERENCE"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "persistent_uid": {
+     "default": 1355493870,
+     "max": 2147483647,
+     "min": -2147483648,
+     "readonly": true,
+     "type": "INT"
+    },
+    "show_expanded": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_in_editmode": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_on_cage": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_render": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_viewport": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "solver": {
+     "default": "EXACT",
+     "flag": false,
+     "items": [
+      "FLOAT",
+      "EXACT",
+      "MANIFOLD"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "type": {
+     "default": "BOOLEAN",
+     "flag": false,
+     "items": [
+      "GREASE_PENCIL_VERTEX_WEIGHT_PROXIMITY",
+      "DATA_TRANSFER",
+      "MESH_CACHE",
+      "MESH_SEQUENCE_CACHE",
+      "NORMAL_EDIT",
+      "WEIGHTED_NORMAL",
+      "UV_PROJECT",
+      "UV_WARP",
+      "VERTEX_WEIGHT_EDIT",
+      "VERTEX_WEIGHT_MIX",
+      "VERTEX_WEIGHT_PROXIMITY",
+      "GREASE_PENCIL_COLOR",
+      "GREASE_PENCIL_TINT",
+      "GREASE_PENCIL_OPACITY",
+      "GREASE_PENCIL_VERTEX_WEIGHT_ANGLE",
+      "GREASE_PENCIL_TIME",
+      "GREASE_PENCIL_TEXTURE",
+      "ARRAY",
+      "BEVEL",
+      "BOOLEAN",
+      "BUILD",
+      "DECIMATE",
+      "EDGE_SPLIT",
+      "NODES",
+      "MASK",
+      "MIRROR",
+      "MESH_TO_VOLUME",
+      "MULTIRES",
+      "REMESH",
+      "SCREW",
+      "SKIN",
+      "SOLIDIFY",
+      "SUBSURF",
+      "TRIANGULATE",
+      "VOLUME_TO_MESH",
+      "WELD",
+      "WIREFRAME",
+      "GREASE_PENCIL_ARRAY",
+      "GREASE_PENCIL_BUILD",
+      "GREASE_PENCIL_LENGTH",
+      "LINEART",
+      "GREASE_PENCIL_MIRROR",
+      "GREASE_PENCIL_MULTIPLY",
+      "GREASE_PENCIL_SIMPLIFY",
+      "GREASE_PENCIL_SUBDIV",
+      "GREASE_PENCIL_ENVELOPE",
+      "GREASE_PENCIL_OUTLINE",
+      "ARMATURE",
+      "CAST",
+      "CURVE",
+      "DISPLACE",
+      "HOOK",
+      "LAPLACIANDEFORM",
+      "LATTICE",
+      "MESH_DEFORM",
+      "SHRINKWRAP",
+      "SIMPLE_DEFORM",
+      "SMOOTH",
+      "CORRECTIVE_SMOOTH",
+      "LAPLACIANSMOOTH",
+      "SURFACE_DEFORM",
+      "WARP",
+      "WAVE",
+      "VOLUME_DISPLACE",
+      "GREASE_PENCIL_HOOK",
+      "GREASE_PENCIL_NOISE",
+      "GREASE_PENCIL_OFFSET",
+      "GREASE_PENCIL_SMOOTH",
+      "GREASE_PENCIL_THICKNESS",
+      "GREASE_PENCIL_LATTICE",
+      "GREASE_PENCIL_DASH",
+      "GREASE_PENCIL_ARMATURE",
+      "GREASE_PENCIL_SHRINKWRAP",
+      "CLOTH",
+      "COLLISION",
+      "DYNAMIC_PAINT",
+      "EXPLODE",
+      "FLUID",
+      "OCEAN",
+      "PARTICLE_INSTANCE",
+      "PARTICLE_SYSTEM",
+      "SOFT_BODY",
+      "SURFACE"
+     ],
+     "readonly": true,
+     "type": "ENUM"
+    },
+    "use_apply_on_spline": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_hole_tolerant": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_pin_to_last": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_self": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    }
+   }
+  },
+  "CLOTH": {
+   "class": "ClothModifier",
+   "name": "x",
+   "props": {
+    "collision_settings": {
+     "default": null,
+     "fixed_type": "ClothCollisionSettings",
+     "readonly": true,
+     "type": "POINTER"
+    },
+    "execution_time": {
+     "default": 0.0,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": true,
+     "subtype": "TIME_ABSOLUTE",
+     "type": "FLOAT"
+    },
+    "hair_grid_max": {
+     "default": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": true,
+     "subtype": "NONE",
+     "type": "FLOAT"
+    },
+    "hair_grid_min": {
+     "default": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": true,
+     "subtype": "NONE",
+     "type": "FLOAT"
+    },
+    "hair_grid_resolution": {
+     "default": [
+      0,
+      0,
+      0
+     ],
+     "max": 2147483647,
+     "min": -2147483648,
+     "readonly": true,
+     "type": "INT"
+    },
+    "is_active": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_override_data": {
+     "default": false,
+     "readonly": true,
+     "type": "BOOLEAN"
+    },
+    "name": {
+     "default": "x",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "persistent_uid": {
+     "default": 2008667047,
+     "max": 2147483647,
+     "min": -2147483648,
+     "readonly": true,
+     "type": "INT"
+    },
+    "point_cache": {
+     "default": null,
+     "fixed_type": "PointCache",
+     "readonly": true,
+     "type": "POINTER"
+    },
+    "settings": {
+     "default": null,
+     "fixed_type": "ClothSettings",
+     "readonly": true,
+     "type": "POINTER"
+    },
+    "show_expanded": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_in_editmode": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_on_cage": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_render": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_viewport": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "solver_result": {
+     "default": null,
+     "fixed_type": "ClothSolverResult",
+     "readonly": true,
+     "type": "POINTER"
+    },
+    "type": {
+     "default": "CLOTH",
+     "flag": false,
+     "items": [
+      "GREASE_PENCIL_VERTEX_WEIGHT_PROXIMITY",
+      "DATA_TRANSFER",
+      "MESH_CACHE",
+      "MESH_SEQUENCE_CACHE",
+      "NORMAL_EDIT",
+      "WEIGHTED_NORMAL",
+      "UV_PROJECT",
+      "UV_WARP",
+      "VERTEX_WEIGHT_EDIT",
+      "VERTEX_WEIGHT_MIX",
+      "VERTEX_WEIGHT_PROXIMITY",
+      "GREASE_PENCIL_COLOR",
+      "GREASE_PENCIL_TINT",
+      "GREASE_PENCIL_OPACITY",
+      "GREASE_PENCIL_VERTEX_WEIGHT_ANGLE",
+      "GREASE_PENCIL_TIME",
+      "GREASE_PENCIL_TEXTURE",
+      "ARRAY",
+      "BEVEL",
+      "BOOLEAN",
+      "BUILD",
+      "DECIMATE",
+      "EDGE_SPLIT",
+      "NODES",
+      "MASK",
+      "MIRROR",
+      "MESH_TO_VOLUME",
+      "MULTIRES",
+      "REMESH",
+      "SCREW",
+      "SKIN",
+      "SOLIDIFY",
+      "SUBSURF",
+      "TRIANGULATE",
+      "VOLUME_TO_MESH",
+      "WELD",
+      "WIREFRAME",
+      "GREASE_PENCIL_ARRAY",
+      "GREASE_PENCIL_BUILD",
+      "GREASE_PENCIL_LENGTH",
+      "LINEART",
+      "GREASE_PENCIL_MIRROR",
+      "GREASE_PENCIL_MULTIPLY",
+      "GREASE_PENCIL_SIMPLIFY",
+      "GREASE_PENCIL_SUBDIV",
+      "GREASE_PENCIL_ENVELOPE",
+      "GREASE_PENCIL_OUTLINE",
+      "ARMATURE",
+      "CAST",
+      "CURVE",
+      "DISPLACE",
+      "HOOK",
+      "LAPLACIANDEFORM",
+      "LATTICE",
+      "MESH_DEFORM",
+      "SHRINKWRAP",
+      "SIMPLE_DEFORM",
+      "SMOOTH",
+      "CORRECTIVE_SMOOTH",
+      "LAPLACIANSMOOTH",
+      "SURFACE_DEFORM",
+      "WARP",
+      "WAVE",
+      "VOLUME_DISPLACE",
+      "GREASE_PENCIL_HOOK",
+      "GREASE_PENCIL_NOISE",
+      "GREASE_PENCIL_OFFSET",
+      "GREASE_PENCIL_SMOOTH",
+      "GREASE_PENCIL_THICKNESS",
+      "GREASE_PENCIL_LATTICE",
+      "GREASE_PENCIL_DASH",
+      "GREASE_PENCIL_ARMATURE",
+      "GREASE_PENCIL_SHRINKWRAP",
+      "CLOTH",
+      "COLLISION",
+      "DYNAMIC_PAINT",
+      "EXPLODE",
+      "FLUID",
+      "OCEAN",
+      "PARTICLE_INSTANCE",
+      "PARTICLE_SYSTEM",
+      "SOFT_BODY",
+      "SURFACE"
+     ],
+     "readonly": true,
+     "type": "ENUM"
+    },
+    "use_apply_on_spline": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_pin_to_last": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    }
+   }
+  },
+  "COLLISION": {
+   "class": "CollisionModifier",
+   "name": "x",
+   "props": {
+    "execution_time": {
+     "default": 0.0,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": true,
+     "subtype": "TIME_ABSOLUTE",
+     "type": "FLOAT"
+    },
+    "is_active": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_override_data": {
+     "default": false,
+     "readonly": true,
+     "type": "BOOLEAN"
+    },
+    "name": {
+     "default": "x",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "persistent_uid": {
+     "default": 955736860,
+     "max": 2147483647,
+     "min": -2147483648,
+     "readonly": true,
+     "type": "INT"
+    },
+    "settings": {
+     "default": null,
+     "fixed_type": "CollisionSettings",
+     "readonly": true,
+     "type": "POINTER"
+    },
+    "show_expanded": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_in_editmode": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_on_cage": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_render": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_viewport": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "type": {
+     "default": "COLLISION",
+     "flag": false,
+     "items": [
+      "GREASE_PENCIL_VERTEX_WEIGHT_PROXIMITY",
+      "DATA_TRANSFER",
+      "MESH_CACHE",
+      "MESH_SEQUENCE_CACHE",
+      "NORMAL_EDIT",
+      "WEIGHTED_NORMAL",
+      "UV_PROJECT",
+      "UV_WARP",
+      "VERTEX_WEIGHT_EDIT",
+      "VERTEX_WEIGHT_MIX",
+      "VERTEX_WEIGHT_PROXIMITY",
+      "GREASE_PENCIL_COLOR",
+      "GREASE_PENCIL_TINT",
+      "GREASE_PENCIL_OPACITY",
+      "GREASE_PENCIL_VERTEX_WEIGHT_ANGLE",
+      "GREASE_PENCIL_TIME",
+      "GREASE_PENCIL_TEXTURE",
+      "ARRAY",
+      "BEVEL",
+      "BOOLEAN",
+      "BUILD",
+      "DECIMATE",
+      "EDGE_SPLIT",
+      "NODES",
+      "MASK",
+      "MIRROR",
+      "MESH_TO_VOLUME",
+      "MULTIRES",
+      "REMESH",
+      "SCREW",
+      "SKIN",
+      "SOLIDIFY",
+      "SUBSURF",
+      "TRIANGULATE",
+      "VOLUME_TO_MESH",
+      "WELD",
+      "WIREFRAME",
+      "GREASE_PENCIL_ARRAY",
+      "GREASE_PENCIL_BUILD",
+      "GREASE_PENCIL_LENGTH",
+      "LINEART",
+      "GREASE_PENCIL_MIRROR",
+      "GREASE_PENCIL_MULTIPLY",
+      "GREASE_PENCIL_SIMPLIFY",
+      "GREASE_PENCIL_SUBDIV",
+      "GREASE_PENCIL_ENVELOPE",
+      "GREASE_PENCIL_OUTLINE",
+      "ARMATURE",
+      "CAST",
+      "CURVE",
+      "DISPLACE",
+      "HOOK",
+      "LAPLACIANDEFORM",
+      "LATTICE",
+      "MESH_DEFORM",
+      "SHRINKWRAP",
+      "SIMPLE_DEFORM",
+      "SMOOTH",
+      "CORRECTIVE_SMOOTH",
+      "LAPLACIANSMOOTH",
+      "SURFACE_DEFORM",
+      "WARP",
+      "WAVE",
+      "VOLUME_DISPLACE",
+      "GREASE_PENCIL_HOOK",
+      "GREASE_PENCIL_NOISE",
+      "GREASE_PENCIL_OFFSET",
+      "GREASE_PENCIL_SMOOTH",
+      "GREASE_PENCIL_THICKNESS",
+      "GREASE_PENCIL_LATTICE",
+      "GREASE_PENCIL_DASH",
+      "GREASE_PENCIL_ARMATURE",
+      "GREASE_PENCIL_SHRINKWRAP",
+      "CLOTH",
+      "COLLISION",
+      "DYNAMIC_PAINT",
+      "EXPLODE",
+      "FLUID",
+      "OCEAN",
+      "PARTICLE_INSTANCE",
+      "PARTICLE_SYSTEM",
+      "SOFT_BODY",
+      "SURFACE"
+     ],
+     "readonly": true,
+     "type": "ENUM"
+    },
+    "use_apply_on_spline": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_pin_to_last": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    }
+   }
+  },
+  "DATA_TRANSFER": {
+   "class": "DataTransferModifier",
+   "name": "x",
+   "props": {
+    "data_types_edges": {
+     "default": [],
+     "flag": true,
+     "items": [
+      "SHARP_EDGE",
+      "SEAM",
+      "CREASE",
+      "BEVEL_WEIGHT_EDGE",
+      "FREESTYLE_EDGE"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "data_types_loops": {
+     "default": [],
+     "flag": true,
+     "items": [
+      "CUSTOM_NORMAL",
+      "COLOR_CORNER",
+      "UV"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "data_types_polys": {
+     "default": [],
+     "flag": true,
+     "items": [
+      "SMOOTH",
+      "FREESTYLE_FACE"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "data_types_verts": {
+     "default": [],
+     "flag": true,
+     "items": [
+      "VGROUP_WEIGHTS",
+      "BEVEL_WEIGHT_VERT",
+      "COLOR_VERTEX"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "edge_mapping": {
+     "default": "NEAREST",
+     "flag": false,
+     "items": [
+      "TOPOLOGY",
+      "VERT_NEAREST",
+      "NEAREST",
+      "POLY_NEAREST",
+      "EDGEINTERP_VNORPROJ"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "execution_time": {
+     "default": 0.0,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": true,
+     "subtype": "TIME_ABSOLUTE",
+     "type": "FLOAT"
+    },
+    "invert_vertex_group": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_active": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_override_data": {
+     "default": false,
+     "readonly": true,
+     "type": "BOOLEAN"
+    },
+    "islands_precision": {
+     "default": 0.0,
+     "max": 1.0,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "DISTANCE",
+     "type": "FLOAT"
+    },
+    "layers_uv_select_dst": {
+     "default": "NAME",
+     "flag": false,
+     "items": [
+      "ACTIVE",
+      "NAME",
+      "INDEX"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "layers_uv_select_src": {
+     "default": "ALL",
+     "flag": false,
+     "items": [
+      "ACTIVE",
+      "ALL",
+      "BONE_SELECT",
+      "BONE_DEFORM"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "layers_vcol_loop_select_dst": {
+     "default": "NAME",
+     "flag": false,
+     "items": [
+      "ACTIVE",
+      "NAME",
+      "INDEX"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "layers_vcol_loop_select_src": {
+     "default": "ALL",
+     "flag": false,
+     "items": [
+      "ACTIVE",
+      "ALL",
+      "BONE_SELECT",
+      "BONE_DEFORM"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "layers_vcol_vert_select_dst": {
+     "default": "NAME",
+     "flag": false,
+     "items": [
+      "ACTIVE",
+      "NAME",
+      "INDEX"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "layers_vcol_vert_select_src": {
+     "default": "ALL",
+     "flag": false,
+     "items": [
+      "ACTIVE",
+      "ALL",
+      "BONE_SELECT",
+      "BONE_DEFORM"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "layers_vgroup_select_dst": {
+     "default": "NAME",
+     "flag": false,
+     "items": [
+      "ACTIVE",
+      "NAME",
+      "INDEX"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "layers_vgroup_select_src": {
+     "default": "ALL",
+     "flag": false,
+     "items": [
+      "ACTIVE",
+      "ALL",
+      "BONE_SELECT",
+      "BONE_DEFORM"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "loop_mapping": {
+     "default": "NEAREST_POLYNOR",
+     "flag": false,
+     "items": [
+      "TOPOLOGY",
+      "NEAREST_NORMAL",
+      "NEAREST_POLYNOR",
+      "NEAREST_POLY",
+      "POLYINTERP_NEAREST",
+      "POLYINTERP_LNORPROJ"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "max_distance": {
+     "default": 1.0,
+     "max": 3.4028234663852886e+38,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "DISTANCE",
+     "type": "FLOAT"
+    },
+    "mix_factor": {
+     "default": 1.0,
+     "max": 1.0,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "FACTOR",
+     "type": "FLOAT"
+    },
+    "mix_mode": {
+     "default": "REPLACE",
+     "flag": false,
+     "items": [
+      "REPLACE",
+      "ABOVE_THRESHOLD",
+      "BELOW_THRESHOLD",
+      "MIX",
+      "ADD",
+      "SUB",
+      "MUL"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "name": {
+     "default": "x",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "object": {
+     "default": null,
+     "fixed_type": "Object",
+     "readonly": false,
+     "type": "POINTER"
+    },
+    "persistent_uid": {
+     "default": 864389176,
+     "max": 2147483647,
+     "min": -2147483648,
+     "readonly": true,
+     "type": "INT"
+    },
+    "poly_mapping": {
+     "default": "NEAREST",
+     "flag": false,
+     "items": [
+      "TOPOLOGY",
+      "NEAREST",
+      "NORMAL",
+      "POLYINTERP_PNORPROJ"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "ray_radius": {
+     "default": 0.0,
+     "max": 3.4028234663852886e+38,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "DISTANCE",
+     "type": "FLOAT"
+    },
+    "show_expanded": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_in_editmode": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_on_cage": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_render": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_viewport": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "type": {
+     "default": "DATA_TRANSFER",
+     "flag": false,
+     "items": [
+      "GREASE_PENCIL_VERTEX_WEIGHT_PROXIMITY",
+      "DATA_TRANSFER",
+      "MESH_CACHE",
+      "MESH_SEQUENCE_CACHE",
+      "NORMAL_EDIT",
+      "WEIGHTED_NORMAL",
+      "UV_PROJECT",
+      "UV_WARP",
+      "VERTEX_WEIGHT_EDIT",
+      "VERTEX_WEIGHT_MIX",
+      "VERTEX_WEIGHT_PROXIMITY",
+      "GREASE_PENCIL_COLOR",
+      "GREASE_PENCIL_TINT",
+      "GREASE_PENCIL_OPACITY",
+      "GREASE_PENCIL_VERTEX_WEIGHT_ANGLE",
+      "GREASE_PENCIL_TIME",
+      "GREASE_PENCIL_TEXTURE",
+      "ARRAY",
+      "BEVEL",
+      "BOOLEAN",
+      "BUILD",
+      "DECIMATE",
+      "EDGE_SPLIT",
+      "NODES",
+      "MASK",
+      "MIRROR",
+      "MESH_TO_VOLUME",
+      "MULTIRES",
+      "REMESH",
+      "SCREW",
+      "SKIN",
+      "SOLIDIFY",
+      "SUBSURF",
+      "TRIANGULATE",
+      "VOLUME_TO_MESH",
+      "WELD",
+      "WIREFRAME",
+      "GREASE_PENCIL_ARRAY",
+      "GREASE_PENCIL_BUILD",
+      "GREASE_PENCIL_LENGTH",
+      "LINEART",
+      "GREASE_PENCIL_MIRROR",
+      "GREASE_PENCIL_MULTIPLY",
+      "GREASE_PENCIL_SIMPLIFY",
+      "GREASE_PENCIL_SUBDIV",
+      "GREASE_PENCIL_ENVELOPE",
+      "GREASE_PENCIL_OUTLINE",
+      "ARMATURE",
+      "CAST",
+      "CURVE",
+      "DISPLACE",
+      "HOOK",
+      "LAPLACIANDEFORM",
+      "LATTICE",
+      "MESH_DEFORM",
+      "SHRINKWRAP",
+      "SIMPLE_DEFORM",
+      "SMOOTH",
+      "CORRECTIVE_SMOOTH",
+      "LAPLACIANSMOOTH",
+      "SURFACE_DEFORM",
+      "WARP",
+      "WAVE",
+      "VOLUME_DISPLACE",
+      "GREASE_PENCIL_HOOK",
+      "GREASE_PENCIL_NOISE",
+      "GREASE_PENCIL_OFFSET",
+      "GREASE_PENCIL_SMOOTH",
+      "GREASE_PENCIL_THICKNESS",
+      "GREASE_PENCIL_LATTICE",
+      "GREASE_PENCIL_DASH",
+      "GREASE_PENCIL_ARMATURE",
+      "GREASE_PENCIL_SHRINKWRAP",
+      "CLOTH",
+      "COLLISION",
+      "DYNAMIC_PAINT",
+      "EXPLODE",
+      "FLUID",
+      "OCEAN",
+      "PARTICLE_INSTANCE",
+      "PARTICLE_SYSTEM",
+      "SOFT_BODY",
+      "SURFACE"
+     ],
+     "readonly": true,
+     "type": "ENUM"
+    },
+    "use_apply_on_spline": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_edge_data": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_loop_data": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_max_distance": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_object_transform": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_pin_to_last": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_poly_data": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_vert_data": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "vert_mapping": {
+     "default": "NEAREST",
+     "flag": false,
+     "items": [
+      "TOPOLOGY",
+      "NEAREST",
+      "EDGE_NEAREST",
+      "EDGEINTERP_NEAREST",
+      "POLY_NEAREST",
+      "POLYINTERP_NEAREST",
+      "POLYINTERP_VNORPROJ"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "vertex_group": {
+     "default": "",
+     "readonly": false,
+     "type": "STRING"
+    }
+   }
+  },
+  "DECIMATE": {
+   "class": "DecimateModifier",
+   "name": "x",
+   "props": {
+    "angle_limit": {
+     "default": 0.0872664600610733,
+     "max": 3.1415927410125732,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "ANGLE",
+     "type": "FLOAT"
+    },
+    "decimate_type": {
+     "default": "COLLAPSE",
+     "flag": false,
+     "items": [
+      "COLLAPSE",
+      "UNSUBDIV",
+      "DISSOLVE"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "delimit": {
+     "default": [],
+     "flag": true,
+     "items": [
+      "NORMAL",
+      "MATERIAL",
+      "SEAM",
+      "SHARP",
+      "UV"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "execution_time": {
+     "default": 0.0,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": true,
+     "subtype": "TIME_ABSOLUTE",
+     "type": "FLOAT"
+    },
+    "face_count": {
+     "default": 0,
+     "max": 2147483647,
+     "min": -2147483648,
+     "readonly": true,
+     "type": "INT"
+    },
+    "invert_vertex_group": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_active": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_override_data": {
+     "default": false,
+     "readonly": true,
+     "type": "BOOLEAN"
+    },
+    "iterations": {
+     "default": 0,
+     "max": 32767,
+     "min": 0,
+     "readonly": false,
+     "type": "INT"
+    },
+    "name": {
+     "default": "x",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "persistent_uid": {
+     "default": 559072788,
+     "max": 2147483647,
+     "min": -2147483648,
+     "readonly": true,
+     "type": "INT"
+    },
+    "ratio": {
+     "default": 1.0,
+     "max": 1.0,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "FACTOR",
+     "type": "FLOAT"
+    },
+    "show_expanded": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_in_editmode": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_on_cage": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_render": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_viewport": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "symmetry_axis": {
+     "default": "X",
+     "flag": false,
+     "items": [
+      "X",
+      "Y",
+      "Z"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "type": {
+     "default": "DECIMATE",
+     "flag": false,
+     "items": [
+      "GREASE_PENCIL_VERTEX_WEIGHT_PROXIMITY",
+      "DATA_TRANSFER",
+      "MESH_CACHE",
+      "MESH_SEQUENCE_CACHE",
+      "NORMAL_EDIT",
+      "WEIGHTED_NORMAL",
+      "UV_PROJECT",
+      "UV_WARP",
+      "VERTEX_WEIGHT_EDIT",
+      "VERTEX_WEIGHT_MIX",
+      "VERTEX_WEIGHT_PROXIMITY",
+      "GREASE_PENCIL_COLOR",
+      "GREASE_PENCIL_TINT",
+      "GREASE_PENCIL_OPACITY",
+      "GREASE_PENCIL_VERTEX_WEIGHT_ANGLE",
+      "GREASE_PENCIL_TIME",
+      "GREASE_PENCIL_TEXTURE",
+      "ARRAY",
+      "BEVEL",
+      "BOOLEAN",
+      "BUILD",
+      "DECIMATE",
+      "EDGE_SPLIT",
+      "NODES",
+      "MASK",
+      "MIRROR",
+      "MESH_TO_VOLUME",
+      "MULTIRES",
+      "REMESH",
+      "SCREW",
+      "SKIN",
+      "SOLIDIFY",
+      "SUBSURF",
+      "TRIANGULATE",
+      "VOLUME_TO_MESH",
+      "WELD",
+      "WIREFRAME",
+      "GREASE_PENCIL_ARRAY",
+      "GREASE_PENCIL_BUILD",
+      "GREASE_PENCIL_LENGTH",
+      "LINEART",
+      "GREASE_PENCIL_MIRROR",
+      "GREASE_PENCIL_MULTIPLY",
+      "GREASE_PENCIL_SIMPLIFY",
+      "GREASE_PENCIL_SUBDIV",
+      "GREASE_PENCIL_ENVELOPE",
+      "GREASE_PENCIL_OUTLINE",
+      "ARMATURE",
+      "CAST",
+      "CURVE",
+      "DISPLACE",
+      "HOOK",
+      "LAPLACIANDEFORM",
+      "LATTICE",
+      "MESH_DEFORM",
+      "SHRINKWRAP",
+      "SIMPLE_DEFORM",
+      "SMOOTH",
+      "CORRECTIVE_SMOOTH",
+      "LAPLACIANSMOOTH",
+      "SURFACE_DEFORM",
+      "WARP",
+      "WAVE",
+      "VOLUME_DISPLACE",
+      "GREASE_PENCIL_HOOK",
+      "GREASE_PENCIL_NOISE",
+      "GREASE_PENCIL_OFFSET",
+      "GREASE_PENCIL_SMOOTH",
+      "GREASE_PENCIL_THICKNESS",
+      "GREASE_PENCIL_LATTICE",
+      "GREASE_PENCIL_DASH",
+      "GREASE_PENCIL_ARMATURE",
+      "GREASE_PENCIL_SHRINKWRAP",
+      "CLOTH",
+      "COLLISION",
+      "DYNAMIC_PAINT",
+      "EXPLODE",
+      "FLUID",
+      "OCEAN",
+      "PARTICLE_INSTANCE",
+      "PARTICLE_SYSTEM",
+      "SOFT_BODY",
+      "SURFACE"
+     ],
+     "readonly": true,
+     "type": "ENUM"
+    },
+    "use_apply_on_spline": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_collapse_triangulate": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_dissolve_boundaries": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_pin_to_last": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_symmetry": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "vertex_group": {
+     "default": "",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "vertex_group_factor": {
+     "default": 1.0,
+     "max": 1000.0,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "FACTOR",
+     "type": "FLOAT"
+    }
+   }
+  },
+  "MESH_CACHE": {
+   "class": "MeshCacheModifier",
+   "name": "x",
+   "props": {
+    "cache_format": {
+     "default": "MDD",
+     "flag": false,
+     "items": [
+      "MDD",
+      "PC2"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "deform_mode": {
+     "default": "OVERWRITE",
+     "flag": false,
+     "items": [
+      "OVERWRITE",
+      "INTEGRATE"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "eval_factor": {
+     "default": 0.0,
+     "max": 1.0,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "FACTOR",
+     "type": "FLOAT"
+    },
+    "eval_frame": {
+     "default": 0.0,
+     "max": 1048574.0,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "NONE",
+     "type": "FLOAT"
+    },
+    "eval_time": {
+     "default": 0.0,
+     "max": 3.4028234663852886e+38,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "NONE",
+     "type": "FLOAT"
+    },
+    "execution_time": {
+     "default": 0.0,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": true,
+     "subtype": "TIME_ABSOLUTE",
+     "type": "FLOAT"
+    },
+    "factor": {
+     "default": 1.0,
+     "max": 1.0,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "NONE",
+     "type": "FLOAT"
+    },
+    "filepath": {
+     "default": "",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "flip_axis": {
+     "default": [
+      false,
+      false,
+      false
+     ],
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "forward_axis": {
+     "default": "POS_Y",
+     "flag": false,
+     "items": [
+      "POS_X",
+      "POS_Y",
+      "POS_Z",
+      "NEG_X",
+      "NEG_Y",
+      "NEG_Z"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "frame_scale": {
+     "default": 1.0,
+     "max": 100.0,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "NONE",
+     "type": "FLOAT"
+    },
+    "frame_start": {
+     "default": 0.0,
+     "max": 1048574.0,
+     "min": -1048574.0,
+     "readonly": false,
+     "subtype": "TIME",
+     "type": "FLOAT"
+    },
+    "interpolation": {
+     "default": "LINEAR",
+     "flag": false,
+     "items": [
+      "NONE",
+      "LINEAR"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "invert_vertex_group": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_active": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_override_data": {
+     "default": false,
+     "readonly": true,
+     "type": "BOOLEAN"
+    },
+    "name": {
+     "default": "x",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "persistent_uid": {
+     "default": 1768478037,
+     "max": 2147483647,
+     "min": -2147483648,
+     "readonly": true,
+     "type": "INT"
+    },
+    "play_mode": {
+     "default": "SCENE",
+     "flag": false,
+     "items": [
+      "SCENE",
+      "CUSTOM"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "show_expanded": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_in_editmode": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_on_cage": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_render": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_viewport": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "time_mode": {
+     "default": "FRAME",
+     "flag": false,
+     "items": [
+      "FRAME",
+      "TIME",
+      "FACTOR"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "type": {
+     "default": "MESH_CACHE",
+     "flag": false,
+     "items": [
+      "GREASE_PENCIL_VERTEX_WEIGHT_PROXIMITY",
+      "DATA_TRANSFER",
+      "MESH_CACHE",
+      "MESH_SEQUENCE_CACHE",
+      "NORMAL_EDIT",
+      "WEIGHTED_NORMAL",
+      "UV_PROJECT",
+      "UV_WARP",
+      "VERTEX_WEIGHT_EDIT",
+      "VERTEX_WEIGHT_MIX",
+      "VERTEX_WEIGHT_PROXIMITY",
+      "GREASE_PENCIL_COLOR",
+      "GREASE_PENCIL_TINT",
+      "GREASE_PENCIL_OPACITY",
+      "GREASE_PENCIL_VERTEX_WEIGHT_ANGLE",
+      "GREASE_PENCIL_TIME",
+      "GREASE_PENCIL_TEXTURE",
+      "ARRAY",
+      "BEVEL",
+      "BOOLEAN",
+      "BUILD",
+      "DECIMATE",
+      "EDGE_SPLIT",
+      "NODES",
+      "MASK",
+      "MIRROR",
+      "MESH_TO_VOLUME",
+      "MULTIRES",
+      "REMESH",
+      "SCREW",
+      "SKIN",
+      "SOLIDIFY",
+      "SUBSURF",
+      "TRIANGULATE",
+      "VOLUME_TO_MESH",
+      "WELD",
+      "WIREFRAME",
+      "GREASE_PENCIL_ARRAY",
+      "GREASE_PENCIL_BUILD",
+      "GREASE_PENCIL_LENGTH",
+      "LINEART",
+      "GREASE_PENCIL_MIRROR",
+      "GREASE_PENCIL_MULTIPLY",
+      "GREASE_PENCIL_SIMPLIFY",
+      "GREASE_PENCIL_SUBDIV",
+      "GREASE_PENCIL_ENVELOPE",
+      "GREASE_PENCIL_OUTLINE",
+      "ARMATURE",
+      "CAST",
+      "CURVE",
+      "DISPLACE",
+      "HOOK",
+      "LAPLACIANDEFORM",
+      "LATTICE",
+      "MESH_DEFORM",
+      "SHRINKWRAP",
+      "SIMPLE_DEFORM",
+      "SMOOTH",
+      "CORRECTIVE_SMOOTH",
+      "LAPLACIANSMOOTH",
+      "SURFACE_DEFORM",
+      "WARP",
+      "WAVE",
+      "VOLUME_DISPLACE",
+      "GREASE_PENCIL_HOOK",
+      "GREASE_PENCIL_NOISE",
+      "GREASE_PENCIL_OFFSET",
+      "GREASE_PENCIL_SMOOTH",
+      "GREASE_PENCIL_THICKNESS",
+      "GREASE_PENCIL_LATTICE",
+      "GREASE_PENCIL_DASH",
+      "GREASE_PENCIL_ARMATURE",
+      "GREASE_PENCIL_SHRINKWRAP",
+      "CLOTH",
+      "COLLISION",
+      "DYNAMIC_PAINT",
+      "EXPLODE",
+      "FLUID",
+      "OCEAN",
+      "PARTICLE_INSTANCE",
+      "PARTICLE_SYSTEM",
+      "SOFT_BODY",
+      "SURFACE"
+     ],
+     "readonly": true,
+     "type": "ENUM"
+    },
+    "up_axis": {
+     "default": "POS_Z",
+     "flag": false,
+     "items": [
+      "POS_X",
+      "POS_Y",
+      "POS_Z",
+      "NEG_X",
+      "NEG_Y",
+      "NEG_Z"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "use_apply_on_spline": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_pin_to_last": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "vertex_group": {
+     "default": "",
+     "readonly": false,
+     "type": "STRING"
+    }
+   }
+  },
+  "NODES": {
+   "class": "NodesModifier",
+   "name": "x",
+   "props": {
+    "bake_directory": {
+     "default": "",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "bake_target": {
+     "default": "PACKED",
+     "flag": false,
+     "items": [
+      "PACKED",
+      "DISK"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "execution_time": {
+     "default": 0.0,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": true,
+     "subtype": "TIME_ABSOLUTE",
+     "type": "FLOAT"
+    },
+    "is_active": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_override_data": {
+     "default": false,
+     "readonly": true,
+     "type": "BOOLEAN"
+    },
+    "name": {
+     "default": "x",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "node_group": {
+     "default": null,
+     "fixed_type": "NodeTree",
+     "readonly": false,
+     "type": "POINTER"
+    },
+    "open_bake_data_blocks_panel": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "open_bake_panel": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "open_manage_panel": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "open_named_attributes_panel": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "open_output_attributes_panel": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "open_warnings_panel": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "persistent_uid": {
+     "default": 668223759,
+     "max": 2147483647,
+     "min": -2147483648,
+     "readonly": true,
+     "type": "INT"
+    },
+    "properties": {
+     "default": null,
+     "fixed_type": "NodesModifierProperties",
+     "readonly": true,
+     "type": "POINTER"
+    },
+    "show_expanded": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_group_selector": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_in_editmode": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_manage_panel": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_on_cage": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_render": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_viewport": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "type": {
+     "default": "NODES",
+     "flag": false,
+     "items": [
+      "GREASE_PENCIL_VERTEX_WEIGHT_PROXIMITY",
+      "DATA_TRANSFER",
+      "MESH_CACHE",
+      "MESH_SEQUENCE_CACHE",
+      "NORMAL_EDIT",
+      "WEIGHTED_NORMAL",
+      "UV_PROJECT",
+      "UV_WARP",
+      "VERTEX_WEIGHT_EDIT",
+      "VERTEX_WEIGHT_MIX",
+      "VERTEX_WEIGHT_PROXIMITY",
+      "GREASE_PENCIL_COLOR",
+      "GREASE_PENCIL_TINT",
+      "GREASE_PENCIL_OPACITY",
+      "GREASE_PENCIL_VERTEX_WEIGHT_ANGLE",
+      "GREASE_PENCIL_TIME",
+      "GREASE_PENCIL_TEXTURE",
+      "ARRAY",
+      "BEVEL",
+      "BOOLEAN",
+      "BUILD",
+      "DECIMATE",
+      "EDGE_SPLIT",
+      "NODES",
+      "MASK",
+      "MIRROR",
+      "MESH_TO_VOLUME",
+      "MULTIRES",
+      "REMESH",
+      "SCREW",
+      "SKIN",
+      "SOLIDIFY",
+      "SUBSURF",
+      "TRIANGULATE",
+      "VOLUME_TO_MESH",
+      "WELD",
+      "WIREFRAME",
+      "GREASE_PENCIL_ARRAY",
+      "GREASE_PENCIL_BUILD",
+      "GREASE_PENCIL_LENGTH",
+      "LINEART",
+      "GREASE_PENCIL_MIRROR",
+      "GREASE_PENCIL_MULTIPLY",
+      "GREASE_PENCIL_SIMPLIFY",
+      "GREASE_PENCIL_SUBDIV",
+      "GREASE_PENCIL_ENVELOPE",
+      "GREASE_PENCIL_OUTLINE",
+      "ARMATURE",
+      "CAST",
+      "CURVE",
+      "DISPLACE",
+      "HOOK",
+      "LAPLACIANDEFORM",
+      "LATTICE",
+      "MESH_DEFORM",
+      "SHRINKWRAP",
+      "SIMPLE_DEFORM",
+      "SMOOTH",
+      "CORRECTIVE_SMOOTH",
+      "LAPLACIANSMOOTH",
+      "SURFACE_DEFORM",
+      "WARP",
+      "WAVE",
+      "VOLUME_DISPLACE",
+      "GREASE_PENCIL_HOOK",
+      "GREASE_PENCIL_NOISE",
+      "GREASE_PENCIL_OFFSET",
+      "GREASE_PENCIL_SMOOTH",
+      "GREASE_PENCIL_THICKNESS",
+      "GREASE_PENCIL_LATTICE",
+      "GREASE_PENCIL_DASH",
+      "GREASE_PENCIL_ARMATURE",
+      "GREASE_PENCIL_SHRINKWRAP",
+      "CLOTH",
+      "COLLISION",
+      "DYNAMIC_PAINT",
+      "EXPLODE",
+      "FLUID",
+      "OCEAN",
+      "PARTICLE_INSTANCE",
+      "PARTICLE_SYSTEM",
+      "SOFT_BODY",
+      "SURFACE"
+     ],
+     "readonly": true,
+     "type": "ENUM"
+    },
+    "use_apply_on_spline": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_pin_to_last": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    }
+   }
+  },
+  "REMESH": {
+   "class": "RemeshModifier",
+   "name": "x",
+   "props": {
+    "adaptivity": {
+     "default": 0.0,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": false,
+     "subtype": "DISTANCE",
+     "type": "FLOAT"
+    },
+    "execution_time": {
+     "default": 0.0,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": true,
+     "subtype": "TIME_ABSOLUTE",
+     "type": "FLOAT"
+    },
+    "is_active": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_override_data": {
+     "default": false,
+     "readonly": true,
+     "type": "BOOLEAN"
+    },
+    "mode": {
+     "default": "VOXEL",
+     "flag": false,
+     "items": [
+      "BLOCKS",
+      "SMOOTH",
+      "SHARP",
+      "VOXEL"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "name": {
+     "default": "x",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "octree_depth": {
+     "default": 4,
+     "max": 24,
+     "min": 1,
+     "readonly": false,
+     "type": "INT"
+    },
+    "persistent_uid": {
+     "default": 1879751496,
+     "max": 2147483647,
+     "min": -2147483648,
+     "readonly": true,
+     "type": "INT"
+    },
+    "scale": {
+     "default": 0.8999999761581421,
+     "max": 0.9900000095367432,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "NONE",
+     "type": "FLOAT"
+    },
+    "sharpness": {
+     "default": 1.0,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": false,
+     "subtype": "NONE",
+     "type": "FLOAT"
+    },
+    "show_expanded": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_in_editmode": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_on_cage": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_render": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_viewport": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "threshold": {
+     "default": 1.0,
+     "max": 1.0,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "NONE",
+     "type": "FLOAT"
+    },
+    "type": {
+     "default": "REMESH",
+     "flag": false,
+     "items": [
+      "GREASE_PENCIL_VERTEX_WEIGHT_PROXIMITY",
+      "DATA_TRANSFER",
+      "MESH_CACHE",
+      "MESH_SEQUENCE_CACHE",
+      "NORMAL_EDIT",
+      "WEIGHTED_NORMAL",
+      "UV_PROJECT",
+      "UV_WARP",
+      "VERTEX_WEIGHT_EDIT",
+      "VERTEX_WEIGHT_MIX",
+      "VERTEX_WEIGHT_PROXIMITY",
+      "GREASE_PENCIL_COLOR",
+      "GREASE_PENCIL_TINT",
+      "GREASE_PENCIL_OPACITY",
+      "GREASE_PENCIL_VERTEX_WEIGHT_ANGLE",
+      "GREASE_PENCIL_TIME",
+      "GREASE_PENCIL_TEXTURE",
+      "ARRAY",
+      "BEVEL",
+      "BOOLEAN",
+      "BUILD",
+      "DECIMATE",
+      "EDGE_SPLIT",
+      "NODES",
+      "MASK",
+      "MIRROR",
+      "MESH_TO_VOLUME",
+      "MULTIRES",
+      "REMESH",
+      "SCREW",
+      "SKIN",
+      "SOLIDIFY",
+      "SUBSURF",
+      "TRIANGULATE",
+      "VOLUME_TO_MESH",
+      "WELD",
+      "WIREFRAME",
+      "GREASE_PENCIL_ARRAY",
+      "GREASE_PENCIL_BUILD",
+      "GREASE_PENCIL_LENGTH",
+      "LINEART",
+      "GREASE_PENCIL_MIRROR",
+      "GREASE_PENCIL_MULTIPLY",
+      "GREASE_PENCIL_SIMPLIFY",
+      "GREASE_PENCIL_SUBDIV",
+      "GREASE_PENCIL_ENVELOPE",
+      "GREASE_PENCIL_OUTLINE",
+      "ARMATURE",
+      "CAST",
+      "CURVE",
+      "DISPLACE",
+      "HOOK",
+      "LAPLACIANDEFORM",
+      "LATTICE",
+      "MESH_DEFORM",
+      "SHRINKWRAP",
+      "SIMPLE_DEFORM",
+      "SMOOTH",
+      "CORRECTIVE_SMOOTH",
+      "LAPLACIANSMOOTH",
+      "SURFACE_DEFORM",
+      "WARP",
+      "WAVE",
+      "VOLUME_DISPLACE",
+      "GREASE_PENCIL_HOOK",
+      "GREASE_PENCIL_NOISE",
+      "GREASE_PENCIL_OFFSET",
+      "GREASE_PENCIL_SMOOTH",
+      "GREASE_PENCIL_THICKNESS",
+      "GREASE_PENCIL_LATTICE",
+      "GREASE_PENCIL_DASH",
+      "GREASE_PENCIL_ARMATURE",
+      "GREASE_PENCIL_SHRINKWRAP",
+      "CLOTH",
+      "COLLISION",
+      "DYNAMIC_PAINT",
+      "EXPLODE",
+      "FLUID",
+      "OCEAN",
+      "PARTICLE_INSTANCE",
+      "PARTICLE_SYSTEM",
+      "SOFT_BODY",
+      "SURFACE"
+     ],
+     "readonly": true,
+     "type": "ENUM"
+    },
+    "use_apply_on_spline": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_pin_to_last": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_remove_disconnected": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_smooth_shade": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "voxel_size": {
+     "default": 0.10000000149011612,
+     "max": 3.4028234663852886e+38,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "DISTANCE",
+     "type": "FLOAT"
+    }
+   }
+  },
+  "SMOOTH": {
+   "class": "SmoothModifier",
+   "name": "x",
+   "props": {
+    "execution_time": {
+     "default": 0.0,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": true,
+     "subtype": "TIME_ABSOLUTE",
+     "type": "FLOAT"
+    },
+    "factor": {
+     "default": 0.5,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": false,
+     "subtype": "FACTOR",
+     "type": "FLOAT"
+    },
+    "invert_vertex_group": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_active": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_override_data": {
+     "default": false,
+     "readonly": true,
+     "type": "BOOLEAN"
+    },
+    "iterations": {
+     "default": 1,
+     "max": 32767,
+     "min": 0,
+     "readonly": false,
+     "type": "INT"
+    },
+    "name": {
+     "default": "x",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "persistent_uid": {
+     "default": 486562295,
+     "max": 2147483647,
+     "min": -2147483648,
+     "readonly": true,
+     "type": "INT"
+    },
+    "show_expanded": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_in_editmode": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_on_cage": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_render": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_viewport": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "type": {
+     "default": "SMOOTH",
+     "flag": false,
+     "items": [
+      "GREASE_PENCIL_VERTEX_WEIGHT_PROXIMITY",
+      "DATA_TRANSFER",
+      "MESH_CACHE",
+      "MESH_SEQUENCE_CACHE",
+      "NORMAL_EDIT",
+      "WEIGHTED_NORMAL",
+      "UV_PROJECT",
+      "UV_WARP",
+      "VERTEX_WEIGHT_EDIT",
+      "VERTEX_WEIGHT_MIX",
+      "VERTEX_WEIGHT_PROXIMITY",
+      "GREASE_PENCIL_COLOR",
+      "GREASE_PENCIL_TINT",
+      "GREASE_PENCIL_OPACITY",
+      "GREASE_PENCIL_VERTEX_WEIGHT_ANGLE",
+      "GREASE_PENCIL_TIME",
+      "GREASE_PENCIL_TEXTURE",
+      "ARRAY",
+      "BEVEL",
+      "BOOLEAN",
+      "BUILD",
+      "DECIMATE",
+      "EDGE_SPLIT",
+      "NODES",
+      "MASK",
+      "MIRROR",
+      "MESH_TO_VOLUME",
+      "MULTIRES",
+      "REMESH",
+      "SCREW",
+      "SKIN",
+      "SOLIDIFY",
+      "SUBSURF",
+      "TRIANGULATE",
+      "VOLUME_TO_MESH",
+      "WELD",
+      "WIREFRAME",
+      "GREASE_PENCIL_ARRAY",
+      "GREASE_PENCIL_BUILD",
+      "GREASE_PENCIL_LENGTH",
+      "LINEART",
+      "GREASE_PENCIL_MIRROR",
+      "GREASE_PENCIL_MULTIPLY",
+      "GREASE_PENCIL_SIMPLIFY",
+      "GREASE_PENCIL_SUBDIV",
+      "GREASE_PENCIL_ENVELOPE",
+      "GREASE_PENCIL_OUTLINE",
+      "ARMATURE",
+      "CAST",
+      "CURVE",
+      "DISPLACE",
+      "HOOK",
+      "LAPLACIANDEFORM",
+      "LATTICE",
+      "MESH_DEFORM",
+      "SHRINKWRAP",
+      "SIMPLE_DEFORM",
+      "SMOOTH",
+      "CORRECTIVE_SMOOTH",
+      "LAPLACIANSMOOTH",
+      "SURFACE_DEFORM",
+      "WARP",
+      "WAVE",
+      "VOLUME_DISPLACE",
+      "GREASE_PENCIL_HOOK",
+      "GREASE_PENCIL_NOISE",
+      "GREASE_PENCIL_OFFSET",
+      "GREASE_PENCIL_SMOOTH",
+      "GREASE_PENCIL_THICKNESS",
+      "GREASE_PENCIL_LATTICE",
+      "GREASE_PENCIL_DASH",
+      "GREASE_PENCIL_ARMATURE",
+      "GREASE_PENCIL_SHRINKWRAP",
+      "CLOTH",
+      "COLLISION",
+      "DYNAMIC_PAINT",
+      "EXPLODE",
+      "FLUID",
+      "OCEAN",
+      "PARTICLE_INSTANCE",
+      "PARTICLE_SYSTEM",
+      "SOFT_BODY",
+      "SURFACE"
+     ],
+     "readonly": true,
+     "type": "ENUM"
+    },
+    "use_apply_on_spline": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_pin_to_last": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_x": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_y": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_z": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "vertex_group": {
+     "default": "",
+     "readonly": false,
+     "type": "STRING"
+    }
+   }
+  },
+  "SOLIDIFY": {
+   "class": "SolidifyModifier",
+   "name": "x",
+   "props": {
+    "bevel_convex": {
+     "default": 0.0,
+     "max": 1.0,
+     "min": -1.0,
+     "readonly": false,
+     "subtype": "NONE",
+     "type": "FLOAT"
+    },
+    "edge_crease_inner": {
+     "default": 0.0,
+     "max": 1.0,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "FACTOR",
+     "type": "FLOAT"
+    },
+    "edge_crease_outer": {
+     "default": 0.0,
+     "max": 1.0,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "FACTOR",
+     "type": "FLOAT"
+    },
+    "edge_crease_rim": {
+     "default": 0.0,
+     "max": 1.0,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "FACTOR",
+     "type": "FLOAT"
+    },
+    "execution_time": {
+     "default": 0.0,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": true,
+     "subtype": "TIME_ABSOLUTE",
+     "type": "FLOAT"
+    },
+    "invert_vertex_group": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_active": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_override_data": {
+     "default": false,
+     "readonly": true,
+     "type": "BOOLEAN"
+    },
+    "material_offset": {
+     "default": 0,
+     "max": 32767,
+     "min": -32768,
+     "readonly": false,
+     "type": "INT"
+    },
+    "material_offset_rim": {
+     "default": 0,
+     "max": 32767,
+     "min": -32768,
+     "readonly": false,
+     "type": "INT"
+    },
+    "name": {
+     "default": "x",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "nonmanifold_boundary_mode": {
+     "default": "NONE",
+     "flag": false,
+     "items": [
+      "NONE",
+      "ROUND",
+      "FLAT"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "nonmanifold_merge_threshold": {
+     "default": 9.999999747378752e-05,
+     "max": 1.0,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "DISTANCE",
+     "type": "FLOAT"
+    },
+    "nonmanifold_thickness_mode": {
+     "default": "CONSTRAINTS",
+     "flag": false,
+     "items": [
+      "FIXED",
+      "EVEN",
+      "CONSTRAINTS"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "offset": {
+     "default": -1.0,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": false,
+     "subtype": "FACTOR",
+     "type": "FLOAT"
+    },
+    "persistent_uid": {
+     "default": 129666994,
+     "max": 2147483647,
+     "min": -2147483648,
+     "readonly": true,
+     "type": "INT"
+    },
+    "rim_vertex_group": {
+     "default": "",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "shell_vertex_group": {
+     "default": "",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "show_expanded": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_in_editmode": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_on_cage": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_render": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_viewport": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "solidify_mode": {
+     "default": "EXTRUDE",
+     "flag": false,
+     "items": [
+      "EXTRUDE",
+      "NON_MANIFOLD"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "thickness": {
+     "default": 0.009999999776482582,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": false,
+     "subtype": "DISTANCE",
+     "type": "FLOAT"
+    },
+    "thickness_clamp": {
+     "default": 0.0,
+     "max": 100.0,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "FACTOR",
+     "type": "FLOAT"
+    },
+    "thickness_vertex_group": {
+     "default": 0.0,
+     "max": 1.0,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "FACTOR",
+     "type": "FLOAT"
+    },
+    "type": {
+     "default": "SOLIDIFY",
+     "flag": false,
+     "items": [
+      "GREASE_PENCIL_VERTEX_WEIGHT_PROXIMITY",
+      "DATA_TRANSFER",
+      "MESH_CACHE",
+      "MESH_SEQUENCE_CACHE",
+      "NORMAL_EDIT",
+      "WEIGHTED_NORMAL",
+      "UV_PROJECT",
+      "UV_WARP",
+      "VERTEX_WEIGHT_EDIT",
+      "VERTEX_WEIGHT_MIX",
+      "VERTEX_WEIGHT_PROXIMITY",
+      "GREASE_PENCIL_COLOR",
+      "GREASE_PENCIL_TINT",
+      "GREASE_PENCIL_OPACITY",
+      "GREASE_PENCIL_VERTEX_WEIGHT_ANGLE",
+      "GREASE_PENCIL_TIME",
+      "GREASE_PENCIL_TEXTURE",
+      "ARRAY",
+      "BEVEL",
+      "BOOLEAN",
+      "BUILD",
+      "DECIMATE",
+      "EDGE_SPLIT",
+      "NODES",
+      "MASK",
+      "MIRROR",
+      "MESH_TO_VOLUME",
+      "MULTIRES",
+      "REMESH",
+      "SCREW",
+      "SKIN",
+      "SOLIDIFY",
+      "SUBSURF",
+      "TRIANGULATE",
+      "VOLUME_TO_MESH",
+      "WELD",
+      "WIREFRAME",
+      "GREASE_PENCIL_ARRAY",
+      "GREASE_PENCIL_BUILD",
+      "GREASE_PENCIL_LENGTH",
+      "LINEART",
+      "GREASE_PENCIL_MIRROR",
+      "GREASE_PENCIL_MULTIPLY",
+      "GREASE_PENCIL_SIMPLIFY",
+      "GREASE_PENCIL_SUBDIV",
+      "GREASE_PENCIL_ENVELOPE",
+      "GREASE_PENCIL_OUTLINE",
+      "ARMATURE",
+      "CAST",
+      "CURVE",
+      "DISPLACE",
+      "HOOK",
+      "LAPLACIANDEFORM",
+      "LATTICE",
+      "MESH_DEFORM",
+      "SHRINKWRAP",
+      "SIMPLE_DEFORM",
+      "SMOOTH",
+      "CORRECTIVE_SMOOTH",
+      "LAPLACIANSMOOTH",
+      "SURFACE_DEFORM",
+      "WARP",
+      "WAVE",
+      "VOLUME_DISPLACE",
+      "GREASE_PENCIL_HOOK",
+      "GREASE_PENCIL_NOISE",
+      "GREASE_PENCIL_OFFSET",
+      "GREASE_PENCIL_SMOOTH",
+      "GREASE_PENCIL_THICKNESS",
+      "GREASE_PENCIL_LATTICE",
+      "GREASE_PENCIL_DASH",
+      "GREASE_PENCIL_ARMATURE",
+      "GREASE_PENCIL_SHRINKWRAP",
+      "CLOTH",
+      "COLLISION",
+      "DYNAMIC_PAINT",
+      "EXPLODE",
+      "FLUID",
+      "OCEAN",
+      "PARTICLE_INSTANCE",
+      "PARTICLE_SYSTEM",
+      "SOFT_BODY",
+      "SURFACE"
+     ],
+     "readonly": true,
+     "type": "ENUM"
+    },
+    "use_apply_on_spline": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_even_offset": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_flat_faces": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_flip_normals": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_pin_to_last": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_quality_normals": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_rim": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_rim_only": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_thickness_angle_clamp": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "vertex_group": {
+     "default": "",
+     "readonly": false,
+     "type": "STRING"
+    }
+   }
+  },
+  "SUBSURF": {
+   "class": "SubsurfModifier",
+   "name": "x",
+   "props": {
+    "adaptive_object_edge_length": {
+     "default": 0.009999999776482582,
+     "max": 1000.0,
+     "min": 9.999999747378752e-05,
+     "readonly": false,
+     "subtype": "DISTANCE",
+     "type": "FLOAT"
+    },
+    "adaptive_pixel_size": {
+     "default": 1.0,
+     "max": 1000.0,
+     "min": 0.10000000149011612,
+     "readonly": false,
+     "subtype": "PIXEL",
+     "type": "FLOAT"
+    },
+    "adaptive_space": {
+     "default": "PIXEL",
+     "flag": false,
+     "items": [
+      "PIXEL",
+      "OBJECT"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "boundary_smooth": {
+     "default": "ALL",
+     "flag": false,
+     "items": [
+      "PRESERVE_CORNERS",
+      "ALL"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "execution_time": {
+     "default": 0.0,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": true,
+     "subtype": "TIME_ABSOLUTE",
+     "type": "FLOAT"
+    },
+    "is_active": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_override_data": {
+     "default": false,
+     "readonly": true,
+     "type": "BOOLEAN"
+    },
+    "levels": {
+     "default": 1,
+     "max": 11,
+     "min": 0,
+     "readonly": false,
+     "type": "INT"
+    },
+    "name": {
+     "default": "x",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "open_adaptive_subdivision_panel": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "open_advanced_panel": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "persistent_uid": {
+     "default": 1454833520,
+     "max": 2147483647,
+     "min": -2147483648,
+     "readonly": true,
+     "type": "INT"
+    },
+    "quality": {
+     "default": 3,
+     "max": 10,
+     "min": 1,
+     "readonly": false,
+     "type": "INT"
+    },
+    "render_levels": {
+     "default": 2,
+     "max": 11,
+     "min": 0,
+     "readonly": false,
+     "type": "INT"
+    },
+    "show_expanded": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_in_editmode": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_on_cage": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_only_control_edges": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_render": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_viewport": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "subdivision_type": {
+     "default": "CATMULL_CLARK",
+     "flag": false,
+     "items": [
+      "CATMULL_CLARK",
+      "SIMPLE"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "type": {
+     "default": "SUBSURF",
+     "flag": false,
+     "items": [
+      "GREASE_PENCIL_VERTEX_WEIGHT_PROXIMITY",
+      "DATA_TRANSFER",
+      "MESH_CACHE",
+      "MESH_SEQUENCE_CACHE",
+      "NORMAL_EDIT",
+      "WEIGHTED_NORMAL",
+      "UV_PROJECT",
+      "UV_WARP",
+      "VERTEX_WEIGHT_EDIT",
+      "VERTEX_WEIGHT_MIX",
+      "VERTEX_WEIGHT_PROXIMITY",
+      "GREASE_PENCIL_COLOR",
+      "GREASE_PENCIL_TINT",
+      "GREASE_PENCIL_OPACITY",
+      "GREASE_PENCIL_VERTEX_WEIGHT_ANGLE",
+      "GREASE_PENCIL_TIME",
+      "GREASE_PENCIL_TEXTURE",
+      "ARRAY",
+      "BEVEL",
+      "BOOLEAN",
+      "BUILD",
+      "DECIMATE",
+      "EDGE_SPLIT",
+      "NODES",
+      "MASK",
+      "MIRROR",
+      "MESH_TO_VOLUME",
+      "MULTIRES",
+      "REMESH",
+      "SCREW",
+      "SKIN",
+      "SOLIDIFY",
+      "SUBSURF",
+      "TRIANGULATE",
+      "VOLUME_TO_MESH",
+      "WELD",
+      "WIREFRAME",
+      "GREASE_PENCIL_ARRAY",
+      "GREASE_PENCIL_BUILD",
+      "GREASE_PENCIL_LENGTH",
+      "LINEART",
+      "GREASE_PENCIL_MIRROR",
+      "GREASE_PENCIL_MULTIPLY",
+      "GREASE_PENCIL_SIMPLIFY",
+      "GREASE_PENCIL_SUBDIV",
+      "GREASE_PENCIL_ENVELOPE",
+      "GREASE_PENCIL_OUTLINE",
+      "ARMATURE",
+      "CAST",
+      "CURVE",
+      "DISPLACE",
+      "HOOK",
+      "LAPLACIANDEFORM",
+      "LATTICE",
+      "MESH_DEFORM",
+      "SHRINKWRAP",
+      "SIMPLE_DEFORM",
+      "SMOOTH",
+      "CORRECTIVE_SMOOTH",
+      "LAPLACIANSMOOTH",
+      "SURFACE_DEFORM",
+      "WARP",
+      "WAVE",
+      "VOLUME_DISPLACE",
+      "GREASE_PENCIL_HOOK",
+      "GREASE_PENCIL_NOISE",
+      "GREASE_PENCIL_OFFSET",
+      "GREASE_PENCIL_SMOOTH",
+      "GREASE_PENCIL_THICKNESS",
+      "GREASE_PENCIL_LATTICE",
+      "GREASE_PENCIL_DASH",
+      "GREASE_PENCIL_ARMATURE",
+      "GREASE_PENCIL_SHRINKWRAP",
+      "CLOTH",
+      "COLLISION",
+      "DYNAMIC_PAINT",
+      "EXPLODE",
+      "FLUID",
+      "OCEAN",
+      "PARTICLE_INSTANCE",
+      "PARTICLE_SYSTEM",
+      "SOFT_BODY",
+      "SURFACE"
+     ],
+     "readonly": true,
+     "type": "ENUM"
+    },
+    "use_adaptive_subdivision": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_apply_on_spline": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_creases": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_custom_normals": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_limit_surface": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_pin_to_last": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "uv_smooth": {
+     "default": "PRESERVE_BOUNDARIES",
+     "flag": false,
+     "items": [
+      "NONE",
+      "PRESERVE_CORNERS",
+      "PRESERVE_CORNERS_AND_JUNCTIONS",
+      "PRESERVE_CORNERS_JUNCTIONS_AND_CONCAVE",
+      "PRESERVE_BOUNDARIES",
+      "SMOOTH_ALL"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    }
+   }
+  },
+  "TRIANGULATE": {
+   "class": "TriangulateModifier",
+   "name": "x",
+   "props": {
+    "execution_time": {
+     "default": 0.0,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": true,
+     "subtype": "TIME_ABSOLUTE",
+     "type": "FLOAT"
+    },
+    "is_active": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_override_data": {
+     "default": false,
+     "readonly": true,
+     "type": "BOOLEAN"
+    },
+    "keep_custom_normals": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "min_vertices": {
+     "default": 4,
+     "max": 2147483647,
+     "min": 4,
+     "readonly": false,
+     "type": "INT"
+    },
+    "name": {
+     "default": "x",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "ngon_method": {
+     "default": "BEAUTY",
+     "flag": false,
+     "items": [
+      "BEAUTY",
+      "CLIP"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "persistent_uid": {
+     "default": 1222815822,
+     "max": 2147483647,
+     "min": -2147483648,
+     "readonly": true,
+     "type": "INT"
+    },
+    "quad_method": {
+     "default": "SHORTEST_DIAGONAL",
+     "flag": false,
+     "items": [
+      "BEAUTY",
+      "FIXED",
+      "FIXED_ALTERNATE",
+      "SHORTEST_DIAGONAL",
+      "LONGEST_DIAGONAL"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "show_expanded": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_in_editmode": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_on_cage": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_render": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_viewport": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "type": {
+     "default": "TRIANGULATE",
+     "flag": false,
+     "items": [
+      "GREASE_PENCIL_VERTEX_WEIGHT_PROXIMITY",
+      "DATA_TRANSFER",
+      "MESH_CACHE",
+      "MESH_SEQUENCE_CACHE",
+      "NORMAL_EDIT",
+      "WEIGHTED_NORMAL",
+      "UV_PROJECT",
+      "UV_WARP",
+      "VERTEX_WEIGHT_EDIT",
+      "VERTEX_WEIGHT_MIX",
+      "VERTEX_WEIGHT_PROXIMITY",
+      "GREASE_PENCIL_COLOR",
+      "GREASE_PENCIL_TINT",
+      "GREASE_PENCIL_OPACITY",
+      "GREASE_PENCIL_VERTEX_WEIGHT_ANGLE",
+      "GREASE_PENCIL_TIME",
+      "GREASE_PENCIL_TEXTURE",
+      "ARRAY",
+      "BEVEL",
+      "BOOLEAN",
+      "BUILD",
+      "DECIMATE",
+      "EDGE_SPLIT",
+      "NODES",
+      "MASK",
+      "MIRROR",
+      "MESH_TO_VOLUME",
+      "MULTIRES",
+      "REMESH",
+      "SCREW",
+      "SKIN",
+      "SOLIDIFY",
+      "SUBSURF",
+      "TRIANGULATE",
+      "VOLUME_TO_MESH",
+      "WELD",
+      "WIREFRAME",
+      "GREASE_PENCIL_ARRAY",
+      "GREASE_PENCIL_BUILD",
+      "GREASE_PENCIL_LENGTH",
+      "LINEART",
+      "GREASE_PENCIL_MIRROR",
+      "GREASE_PENCIL_MULTIPLY",
+      "GREASE_PENCIL_SIMPLIFY",
+      "GREASE_PENCIL_SUBDIV",
+      "GREASE_PENCIL_ENVELOPE",
+      "GREASE_PENCIL_OUTLINE",
+      "ARMATURE",
+      "CAST",
+      "CURVE",
+      "DISPLACE",
+      "HOOK",
+      "LAPLACIANDEFORM",
+      "LATTICE",
+      "MESH_DEFORM",
+      "SHRINKWRAP",
+      "SIMPLE_DEFORM",
+      "SMOOTH",
+      "CORRECTIVE_SMOOTH",
+      "LAPLACIANSMOOTH",
+      "SURFACE_DEFORM",
+      "WARP",
+      "WAVE",
+      "VOLUME_DISPLACE",
+      "GREASE_PENCIL_HOOK",
+      "GREASE_PENCIL_NOISE",
+      "GREASE_PENCIL_OFFSET",
+      "GREASE_PENCIL_SMOOTH",
+      "GREASE_PENCIL_THICKNESS",
+      "GREASE_PENCIL_LATTICE",
+      "GREASE_PENCIL_DASH",
+      "GREASE_PENCIL_ARMATURE",
+      "GREASE_PENCIL_SHRINKWRAP",
+      "CLOTH",
+      "COLLISION",
+      "DYNAMIC_PAINT",
+      "EXPLODE",
+      "FLUID",
+      "OCEAN",
+      "PARTICLE_INSTANCE",
+      "PARTICLE_SYSTEM",
+      "SOFT_BODY",
+      "SURFACE"
+     ],
+     "readonly": true,
+     "type": "ENUM"
+    },
+    "use_apply_on_spline": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_pin_to_last": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    }
+   }
+  },
+  "WEIGHTED_NORMAL": {
+   "class": "WeightedNormalModifier",
+   "name": "x",
+   "props": {
+    "execution_time": {
+     "default": 0.0,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": true,
+     "subtype": "TIME_ABSOLUTE",
+     "type": "FLOAT"
+    },
+    "invert_vertex_group": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_active": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_override_data": {
+     "default": false,
+     "readonly": true,
+     "type": "BOOLEAN"
+    },
+    "keep_sharp": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "mode": {
+     "default": "FACE_AREA",
+     "flag": false,
+     "items": [
+      "FACE_AREA",
+      "CORNER_ANGLE",
+      "FACE_AREA_WITH_ANGLE"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "name": {
+     "default": "x",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "persistent_uid": {
+     "default": 1800999687,
+     "max": 2147483647,
+     "min": -2147483648,
+     "readonly": true,
+     "type": "INT"
+    },
+    "show_expanded": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_in_editmode": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_on_cage": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_render": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_viewport": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "thresh": {
+     "default": 0.009999999776482582,
+     "max": 10.0,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "NONE",
+     "type": "FLOAT"
+    },
+    "type": {
+     "default": "WEIGHTED_NORMAL",
+     "flag": false,
+     "items": [
+      "GREASE_PENCIL_VERTEX_WEIGHT_PROXIMITY",
+      "DATA_TRANSFER",
+      "MESH_CACHE",
+      "MESH_SEQUENCE_CACHE",
+      "NORMAL_EDIT",
+      "WEIGHTED_NORMAL",
+      "UV_PROJECT",
+      "UV_WARP",
+      "VERTEX_WEIGHT_EDIT",
+      "VERTEX_WEIGHT_MIX",
+      "VERTEX_WEIGHT_PROXIMITY",
+      "GREASE_PENCIL_COLOR",
+      "GREASE_PENCIL_TINT",
+      "GREASE_PENCIL_OPACITY",
+      "GREASE_PENCIL_VERTEX_WEIGHT_ANGLE",
+      "GREASE_PENCIL_TIME",
+      "GREASE_PENCIL_TEXTURE",
+      "ARRAY",
+      "BEVEL",
+      "BOOLEAN",
+      "BUILD",
+      "DECIMATE",
+      "EDGE_SPLIT",
+      "NODES",
+      "MASK",
+      "MIRROR",
+      "MESH_TO_VOLUME",
+      "MULTIRES",
+      "REMESH",
+      "SCREW",
+      "SKIN",
+      "SOLIDIFY",
+      "SUBSURF",
+      "TRIANGULATE",
+      "VOLUME_TO_MESH",
+      "WELD",
+      "WIREFRAME",
+      "GREASE_PENCIL_ARRAY",
+      "GREASE_PENCIL_BUILD",
+      "GREASE_PENCIL_LENGTH",
+      "LINEART",
+      "GREASE_PENCIL_MIRROR",
+      "GREASE_PENCIL_MULTIPLY",
+      "GREASE_PENCIL_SIMPLIFY",
+      "GREASE_PENCIL_SUBDIV",
+      "GREASE_PENCIL_ENVELOPE",
+      "GREASE_PENCIL_OUTLINE",
+      "ARMATURE",
+      "CAST",
+      "CURVE",
+      "DISPLACE",
+      "HOOK",
+      "LAPLACIANDEFORM",
+      "LATTICE",
+      "MESH_DEFORM",
+      "SHRINKWRAP",
+      "SIMPLE_DEFORM",
+      "SMOOTH",
+      "CORRECTIVE_SMOOTH",
+      "LAPLACIANSMOOTH",
+      "SURFACE_DEFORM",
+      "WARP",
+      "WAVE",
+      "VOLUME_DISPLACE",
+      "GREASE_PENCIL_HOOK",
+      "GREASE_PENCIL_NOISE",
+      "GREASE_PENCIL_OFFSET",
+      "GREASE_PENCIL_SMOOTH",
+      "GREASE_PENCIL_THICKNESS",
+      "GREASE_PENCIL_LATTICE",
+      "GREASE_PENCIL_DASH",
+      "GREASE_PENCIL_ARMATURE",
+      "GREASE_PENCIL_SHRINKWRAP",
+      "CLOTH",
+      "COLLISION",
+      "DYNAMIC_PAINT",
+      "EXPLODE",
+      "FLUID",
+      "OCEAN",
+      "PARTICLE_INSTANCE",
+      "PARTICLE_SYSTEM",
+      "SOFT_BODY",
+      "SURFACE"
+     ],
+     "readonly": true,
+     "type": "ENUM"
+    },
+    "use_apply_on_spline": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_face_influence": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_pin_to_last": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "vertex_group": {
+     "default": "",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "weight": {
+     "default": 50,
+     "max": 100,
+     "min": 1,
+     "readonly": false,
+     "type": "INT"
+    }
+   }
+  },
+  "WELD": {
+   "class": "WeldModifier",
+   "name": "x",
+   "props": {
+    "execution_time": {
+     "default": 0.0,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": true,
+     "subtype": "TIME_ABSOLUTE",
+     "type": "FLOAT"
+    },
+    "invert_vertex_group": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_active": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_override_data": {
+     "default": false,
+     "readonly": true,
+     "type": "BOOLEAN"
+    },
+    "loose_edges": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "merge_threshold": {
+     "default": 0.0010000000474974513,
+     "max": 3.4028234663852886e+38,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "DISTANCE",
+     "type": "FLOAT"
+    },
+    "mode": {
+     "default": "ALL",
+     "flag": false,
+     "items": [
+      "ALL",
+      "CONNECTED"
+     ],
+     "readonly": false,
+     "type": "ENUM"
+    },
+    "name": {
+     "default": "x",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "persistent_uid": {
+     "default": 1358744700,
+     "max": 2147483647,
+     "min": -2147483648,
+     "readonly": true,
+     "type": "INT"
+    },
+    "show_expanded": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_in_editmode": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_on_cage": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_render": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_viewport": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "type": {
+     "default": "WELD",
+     "flag": false,
+     "items": [
+      "GREASE_PENCIL_VERTEX_WEIGHT_PROXIMITY",
+      "DATA_TRANSFER",
+      "MESH_CACHE",
+      "MESH_SEQUENCE_CACHE",
+      "NORMAL_EDIT",
+      "WEIGHTED_NORMAL",
+      "UV_PROJECT",
+      "UV_WARP",
+      "VERTEX_WEIGHT_EDIT",
+      "VERTEX_WEIGHT_MIX",
+      "VERTEX_WEIGHT_PROXIMITY",
+      "GREASE_PENCIL_COLOR",
+      "GREASE_PENCIL_TINT",
+      "GREASE_PENCIL_OPACITY",
+      "GREASE_PENCIL_VERTEX_WEIGHT_ANGLE",
+      "GREASE_PENCIL_TIME",
+      "GREASE_PENCIL_TEXTURE",
+      "ARRAY",
+      "BEVEL",
+      "BOOLEAN",
+      "BUILD",
+      "DECIMATE",
+      "EDGE_SPLIT",
+      "NODES",
+      "MASK",
+      "MIRROR",
+      "MESH_TO_VOLUME",
+      "MULTIRES",
+      "REMESH",
+      "SCREW",
+      "SKIN",
+      "SOLIDIFY",
+      "SUBSURF",
+      "TRIANGULATE",
+      "VOLUME_TO_MESH",
+      "WELD",
+      "WIREFRAME",
+      "GREASE_PENCIL_ARRAY",
+      "GREASE_PENCIL_BUILD",
+      "GREASE_PENCIL_LENGTH",
+      "LINEART",
+      "GREASE_PENCIL_MIRROR",
+      "GREASE_PENCIL_MULTIPLY",
+      "GREASE_PENCIL_SIMPLIFY",
+      "GREASE_PENCIL_SUBDIV",
+      "GREASE_PENCIL_ENVELOPE",
+      "GREASE_PENCIL_OUTLINE",
+      "ARMATURE",
+      "CAST",
+      "CURVE",
+      "DISPLACE",
+      "HOOK",
+      "LAPLACIANDEFORM",
+      "LATTICE",
+      "MESH_DEFORM",
+      "SHRINKWRAP",
+      "SIMPLE_DEFORM",
+      "SMOOTH",
+      "CORRECTIVE_SMOOTH",
+      "LAPLACIANSMOOTH",
+      "SURFACE_DEFORM",
+      "WARP",
+      "WAVE",
+      "VOLUME_DISPLACE",
+      "GREASE_PENCIL_HOOK",
+      "GREASE_PENCIL_NOISE",
+      "GREASE_PENCIL_OFFSET",
+      "GREASE_PENCIL_SMOOTH",
+      "GREASE_PENCIL_THICKNESS",
+      "GREASE_PENCIL_LATTICE",
+      "GREASE_PENCIL_DASH",
+      "GREASE_PENCIL_ARMATURE",
+      "GREASE_PENCIL_SHRINKWRAP",
+      "CLOTH",
+      "COLLISION",
+      "DYNAMIC_PAINT",
+      "EXPLODE",
+      "FLUID",
+      "OCEAN",
+      "PARTICLE_INSTANCE",
+      "PARTICLE_SYSTEM",
+      "SOFT_BODY",
+      "SURFACE"
+     ],
+     "readonly": true,
+     "type": "ENUM"
+    },
+    "use_apply_on_spline": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_pin_to_last": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "vertex_group": {
+     "default": "",
+     "readonly": false,
+     "type": "STRING"
+    }
+   }
+  },
+  "WIREFRAME": {
+   "class": "WireframeModifier",
+   "name": "x",
+   "props": {
+    "crease_weight": {
+     "default": 1.0,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": false,
+     "subtype": "NONE",
+     "type": "FLOAT"
+    },
+    "execution_time": {
+     "default": 0.0,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": true,
+     "subtype": "TIME_ABSOLUTE",
+     "type": "FLOAT"
+    },
+    "invert_vertex_group": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_active": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "is_override_data": {
+     "default": false,
+     "readonly": true,
+     "type": "BOOLEAN"
+    },
+    "material_offset": {
+     "default": 0,
+     "max": 32767,
+     "min": -32768,
+     "readonly": false,
+     "type": "INT"
+    },
+    "name": {
+     "default": "x",
+     "readonly": false,
+     "type": "STRING"
+    },
+    "offset": {
+     "default": 0.0,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": false,
+     "subtype": "FACTOR",
+     "type": "FLOAT"
+    },
+    "persistent_uid": {
+     "default": 1067521755,
+     "max": 2147483647,
+     "min": -2147483648,
+     "readonly": true,
+     "type": "INT"
+    },
+    "show_expanded": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_in_editmode": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_on_cage": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_render": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "show_viewport": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "thickness": {
+     "default": 0.019999999552965164,
+     "max": 3.4028234663852886e+38,
+     "min": -3.4028234663852886e+38,
+     "readonly": false,
+     "subtype": "DISTANCE",
+     "type": "FLOAT"
+    },
+    "thickness_vertex_group": {
+     "default": 0.0,
+     "max": 1.0,
+     "min": 0.0,
+     "readonly": false,
+     "subtype": "FACTOR",
+     "type": "FLOAT"
+    },
+    "type": {
+     "default": "WIREFRAME",
+     "flag": false,
+     "items": [
+      "GREASE_PENCIL_VERTEX_WEIGHT_PROXIMITY",
+      "DATA_TRANSFER",
+      "MESH_CACHE",
+      "MESH_SEQUENCE_CACHE",
+      "NORMAL_EDIT",
+      "WEIGHTED_NORMAL",
+      "UV_PROJECT",
+      "UV_WARP",
+      "VERTEX_WEIGHT_EDIT",
+      "VERTEX_WEIGHT_MIX",
+      "VERTEX_WEIGHT_PROXIMITY",
+      "GREASE_PENCIL_COLOR",
+      "GREASE_PENCIL_TINT",
+      "GREASE_PENCIL_OPACITY",
+      "GREASE_PENCIL_VERTEX_WEIGHT_ANGLE",
+      "GREASE_PENCIL_TIME",
+      "GREASE_PENCIL_TEXTURE",
+      "ARRAY",
+      "BEVEL",
+      "BOOLEAN",
+      "BUILD",
+      "DECIMATE",
+      "EDGE_SPLIT",
+      "NODES",
+      "MASK",
+      "MIRROR",
+      "MESH_TO_VOLUME",
+      "MULTIRES",
+      "REMESH",
+      "SCREW",
+      "SKIN",
+      "SOLIDIFY",
+      "SUBSURF",
+      "TRIANGULATE",
+      "VOLUME_TO_MESH",
+      "WELD",
+      "WIREFRAME",
+      "GREASE_PENCIL_ARRAY",
+      "GREASE_PENCIL_BUILD",
+      "GREASE_PENCIL_LENGTH",
+      "LINEART",
+      "GREASE_PENCIL_MIRROR",
+      "GREASE_PENCIL_MULTIPLY",
+      "GREASE_PENCIL_SIMPLIFY",
+      "GREASE_PENCIL_SUBDIV",
+      "GREASE_PENCIL_ENVELOPE",
+      "GREASE_PENCIL_OUTLINE",
+      "ARMATURE",
+      "CAST",
+      "CURVE",
+      "DISPLACE",
+      "HOOK",
+      "LAPLACIANDEFORM",
+      "LATTICE",
+      "MESH_DEFORM",
+      "SHRINKWRAP",
+      "SIMPLE_DEFORM",
+      "SMOOTH",
+      "CORRECTIVE_SMOOTH",
+      "LAPLACIANSMOOTH",
+      "SURFACE_DEFORM",
+      "WARP",
+      "WAVE",
+      "VOLUME_DISPLACE",
+      "GREASE_PENCIL_HOOK",
+      "GREASE_PENCIL_NOISE",
+      "GREASE_PENCIL_OFFSET",
+      "GREASE_PENCIL_SMOOTH",
+      "GREASE_PENCIL_THICKNESS",
+      "GREASE_PENCIL_LATTICE",
+      "GREASE_PENCIL_DASH",
+      "GREASE_PENCIL_ARMATURE",
+      "GREASE_PENCIL_SHRINKWRAP",
+      "CLOTH",
+      "COLLISION",
+      "DYNAMIC_PAINT",
+      "EXPLODE",
+      "FLUID",
+      "OCEAN",
+      "PARTICLE_INSTANCE",
+      "PARTICLE_SYSTEM",
+      "SOFT_BODY",
+      "SURFACE"
+     ],
+     "readonly": true,
+     "type": "ENUM"
+    },
+    "use_apply_on_spline": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_boundary": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_crease": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_even_offset": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_pin_to_last": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_relative_offset": {
+     "default": false,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "use_replace": {
+     "default": true,
+     "readonly": false,
+     "type": "BOOLEAN"
+    },
+    "vertex_group": {
+     "default": "",
+     "readonly": false,
+     "type": "STRING"
+    }
+   }
+  }
+ },
+ "version": "5.2.0 LTS"
+}

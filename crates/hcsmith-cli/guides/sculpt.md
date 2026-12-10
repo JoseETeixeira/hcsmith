@@ -1,8 +1,9 @@
 Notes (sculpt): the ops weld the glTF copies of a vertex (seams) like `inspect`, change the shape, write it back
 and calculate smooth normals again.
 - Scripted result (groove, ridge, dent, bump, clean patch): use `sculpt_displace`. Each vertex moves once, exact
-  on the path. If `path_displacement` is below the asked value, the vertices are far apart: use `hardness` 0.4
-  (flat bottom). To remove noise: `to_surface` "fit" with `falloff` "constant", or `to_surface` = an object with the
+  where f = 1. `path_displacement.ok` uses the vertex nearest to each path point (`nearest_vertex`); `min_m`..`max_m`
+  give the surface on the path line, which is less deep between far-apart vertices. If `ok` is false, use `hardness`
+  0.4 or `falloff` "constant" (flat bottom). To remove noise: `to_surface` "fit" with `falloff` "constant", or `to_surface` = an object with the
   clean shape (for example a primitive that you make first).
   `self_check` fails when `to_surface.reduction` < 0.8 x `amount` (another falloff keeps a part of the noise).
   Known limit: a region that crosses a seam of curvature (for example a cylinder into its cap) can move up to 0.4 mm.

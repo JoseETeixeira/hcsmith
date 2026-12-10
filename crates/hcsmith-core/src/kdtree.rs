@@ -322,6 +322,67 @@ impl KdTree {
         }
         found
     }
+
+    /// Blender `kdtree_calc_duplicates_fast` (`deduplicate_recursive`): `duplicates[i]` holds -1
+    /// (candidate) or i (keep, still a target). Each search marks the candidates in `range` with
+    /// the search index. `use_index_order`: search in index order (else node order). Returns the
+    /// number of merges found. (MODSTACK lane MS-C: the WELD modifier.)
+    pub fn calc_duplicates_fast(&self, range: f32, use_index_order: bool, duplicates: &mut [i32]) -> usize {
+        if self.root == UNSET || self.root == UNSET - 1 || self.nodes.is_empty() {
+            return 0;
+        }
+        #[allow(clippy::too_many_arguments)] // deduplicate_recursive arguments
+        fn rec(nodes: &[Node], i: u32, search: i32, co: &[f32; 3], range: f32, range_sq: f32, dup: &mut [i32], found: &mut usize) {
+            let node = &nodes[i as usize];
+            let d = node.d as usize;
+            if co[d] + range <= node.co[d] {
+                if node.left != UNSET {
+                    rec(nodes, node.left, search, co, range, range_sq, dup, found);
+                }
+            } else if co[d] - range >= node.co[d] {
+                if node.right != UNSET {
+                    rec(nodes, node.right, search, co, range, range_sq, dup, found);
+                }
+            } else {
+                if search != node.index && dup[node.index as usize] == -1 && dist_sq(&node.co, co) <= range_sq {
+                    dup[node.index as usize] = search;
+                    *found += 1;
+                }
+                if node.left != UNSET {
+                    rec(nodes, node.left, search, co, range, range_sq, dup, found);
+                }
+                if node.right != UNSET {
+                    rec(nodes, node.right, search, co, range, range_sq, dup, found);
+                }
+            }
+        }
+        let range_sq = range * range;
+        let mut found = 0usize;
+        let order: Vec<i32> = if use_index_order {
+            let mut o = vec![-1i32; (self.max_node_index + 1) as usize];
+            for (i, n) in self.nodes.iter().enumerate() {
+                o[n.index as usize] = i as i32;
+            }
+            o
+        } else {
+            (0..self.nodes.len() as i32).collect()
+        };
+        for (i, &node_index) in order.iter().enumerate() {
+            if node_index == -1 {
+                continue;
+            }
+            let index = if use_index_order { i as i32 } else { self.nodes[node_index as usize].index };
+            if duplicates[index as usize] == -1 || duplicates[index as usize] == index {
+                let co = self.nodes[node_index as usize].co;
+                let prev = found;
+                rec(&self.nodes, self.root, index, &co, range, range_sq, duplicates, &mut found);
+                if found != prev {
+                    duplicates[index as usize] = index;
+                }
+            }
+        }
+        found
+    }
 }
 
 /// bmesh `deduplicate_target_calc_fn`.

@@ -1061,7 +1061,7 @@ fn response_static(cloth: &mut Cloth, col: &Collider, pairs: &[CollPair], dt: f3
         let c = cloth.s.clamp * dt;
         c * c
     };
-    let time_multiplier = 1.0 / (1.0 / cloth.s.steps_per_frame.max(1) as f32);
+    let time_multiplier = 1.0 / (1.0 / cloth.s.steps_per_frame.max(1) as f32 * cloth.timescale);
     let epsilon2 = col.bvh.epsilon;
     let min_distance = (cloth.s.epsilon + epsilon2) * (8.0 / 9.0);
     let cl: &Cloth = cloth;
@@ -1191,7 +1191,7 @@ fn self_response_static(cloth: &mut Cloth, pairs: &[CollPair], dt: f32) -> i32 {
         let c = cloth.s.self_clamp * dt;
         c * c
     };
-    let time_multiplier = 1.0 / (1.0 / cloth.s.steps_per_frame.max(1) as f32);
+    let time_multiplier = 1.0 / (1.0 / cloth.s.steps_per_frame.max(1) as f32 * cloth.timescale);
     let min_distance = (2.0 * cloth.s.selfepsilon) * (8.0 / 9.0);
     let cl: &Cloth = cloth;
     let imp: Vec<(bool, [V3; 3], [V3; 3])> = par_items(pairs, |cp| {

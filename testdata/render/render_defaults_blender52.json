@@ -1,0 +1,214 @@
+{
+ "camera_new": {
+  "clip_end": 1000.0,
+  "clip_start": 0.10000000149011612,
+  "lens": 50.0,
+  "ortho_scale": 6.0,
+  "sensor_fit": "AUTO",
+  "sensor_height": 24.0,
+  "sensor_width": 36.0,
+  "shift_x": 0.0,
+  "shift_y": 0.0,
+  "type": "PERSP"
+ },
+ "display_settings": {
+  "display_device": "sRGB"
+ },
+ "frame_path": {
+  "/tmp/": "/tmp/0001.png",
+  "/tmp/x": "/tmp/x0001.png",
+  "/tmp/x.png": "/tmp/x.png0001.png",
+  "/tmp/x_####": "/tmp/x_0001.png"
+ },
+ "gltf_camera_nodes": [
+  {
+   "name": "Ortho",
+   "rotation": [
+    -0.7071068286895752,
+    0,
+    0,
+    0.7071068286895752
+   ]
+  },
+  {
+   "name": "Persp",
+   "rotation": [
+    -0.7071068286895752,
+    0,
+    0,
+    0.7071068286895752
+   ]
+  },
+  {
+   "name": "PerspVert",
+   "rotation": [
+    -0.7071068286895752,
+    0,
+    0,
+    0.7071068286895752
+   ]
+  }
+ ],
+ "gltf_cameras": [
+  {
+   "name": "Ortho",
+   "orthographic": {
+    "xmag": 2,
+    "ymag": 1,
+    "zfar": 1000,
+    "znear": 0.10000000149011612
+   },
+   "type": "orthographic"
+  },
+  {
+   "name": "Persp",
+   "perspective": {
+    "aspectRatio": 2,
+    "yfov": 0.2109786169297535,
+    "zfar": 1000,
+    "znear": 0.10000000149011612
+   },
+   "type": "perspective"
+  },
+  {
+   "name": "PerspVert",
+   "perspective": {
+    "aspectRatio": 2,
+    "yfov": 0.2804992198944092,
+    "zfar": 1000,
+    "znear": 0.10000000149011612
+   },
+   "type": "perspective"
+  }
+ ],
+ "gltf_lights": [
+  {
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "intensity": 54351.41306588226,
+   "name": "Point",
+   "type": "point"
+  },
+  {
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "intensity": 5435.141306588225,
+   "name": "Spot",
+   "spot": {
+    "innerConeAngle": 0.3337942263919169,
+    "outerConeAngle": 0.39269909262657166
+   },
+   "type": "spot"
+  },
+  {
+   "color": [
+    1,
+    1,
+    1
+   ],
+   "intensity": 2049,
+   "name": "Sun",
+   "type": "directional"
+  }
+ ],
+ "light_new": {
+  "AREA": {
+   "color": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "energy": 10.0,
+   "shadow_soft_size": 0.0,
+   "size": 0.25,
+   "type": "AREA"
+  },
+  "POINT": {
+   "color": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "energy": 10.0,
+   "shadow_soft_size": 0.0,
+   "type": "POINT"
+  },
+  "SPOT": {
+   "color": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "energy": 10.0,
+   "shadow_soft_size": 0.0,
+   "spot_blend": 0.15000000596046448,
+   "spot_size": 0.7853981852531433,
+   "type": "SPOT"
+  },
+  "SUN": {
+   "angle": 0.009180432185530663,
+   "color": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "energy": 10.0,
+   "shadow_soft_size": 0.0,
+   "type": "SUN"
+  }
+ },
+ "pi": 3.141592653589793,
+ "render": {
+  "engine": "BLENDER_EEVEE",
+  "filepath": "/tmp/",
+  "film_transparent": false,
+  "fps": 24,
+  "fps_base": 1.0,
+  "image_settings": {
+   "color_depth": "8",
+   "color_mode": "RGBA",
+   "compression": 15,
+   "file_format": "PNG"
+  },
+  "pixel_aspect_x": 1.0,
+  "pixel_aspect_y": 1.0,
+  "resolution_percentage": 100,
+  "resolution_x": 1920,
+  "resolution_y": 1080,
+  "use_file_extension": true
+ },
+ "shading": {
+  "background_type": "THEME",
+  "color_type": "MATERIAL",
+  "light": "STUDIO",
+  "show_cavity": false,
+  "show_shadows": false,
+  "single_color": [
+   0.800000011920929,
+   0.800000011920929,
+   0.800000011920929
+  ],
+  "type": "SOLID"
+ },
+ "version": "5.2.0 LTS",
+ "view_settings": {
+  "exposure": 0.0,
+  "gamma": 1.0,
+  "look": "None",
+  "view_transform": "AgX"
+ },
+ "w_to_cd_point": 54.35141306588226,
+ "world_new": {
+  "color": [
+   0.05000000074505806,
+   0.05000000074505806,
+   0.05000000074505806
+  ]
+ }
+}

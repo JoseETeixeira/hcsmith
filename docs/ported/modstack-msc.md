@@ -1,0 +1,15 @@
+# Ported Blender code: MODSTACK lane MS-C
+
+hcsmith is GPL-3.0-or-later (see `LICENSE` and `THIRD_PARTY.md`). These files contain code ported from
+Blender 5.2.0 (fbe6228, GPL-2.0-or-later). Each ported function names its Blender source in its doc comment.
+
+| hcsmith file | Blender file | Ported part | Member | Date |
+|---|---|---|---|---|
+| `crates/hcsmith-core/src/modstack/smooth.rs` | `source/blender/modifiers/intern/MOD_smooth.cc` | `smoothModifier_do`, `is_disabled`: edge mid-point smooth, axis mask, vertex group factor. | m2a | 2026-12-09 |
+| `crates/hcsmith-core/src/modstack/solidify.rs` | `modifiers/intern/MOD_solidify_extrude.cc`, `MOD_solidify_util.hh` | `MOD_solidify_extrude_modifyMesh`, `mesh_calc_hq_normal`: shell, even and quality offset, angle clamp, rim faces and edges, crease, bevel weight, shell and rim vertex groups, material offsets. The `NON_MANIFOLD` mode calls `solidify_nm.rs`. | m2a | 2026-12-09 |
+| `crates/hcsmith-core/src/modstack/solidify_nm.rs` | `modifiers/intern/MOD_solidify_nonmanifold.cc` | `MOD_solidify_nonmanifold_modifyMesh`: vertex merge (merge threshold), zero and duplicate face removal, sorted edge groups at each vertex, split of self-intersection groups, singularities, CONSTRAINTS / FIXED / EVEN thickness, NONE / ROUND / FLAT boundary fix, flat faces, clamp and angle clamp, rim and shell faces, material consensus and offsets, crease and bevel weight (with `bevel_convex`), shell and rim vertex groups. Pointers become indices; `qsort` is a stable sort (glibc merge sort). | m2a | 2026-12-09 |
+| `crates/hcsmith-core/src/modstack/weighted_normal.rs` | `modifiers/intern/MOD_weighted_normal.cc`; `blenkernel/intern/mesh_normals.cc` (`normals_corner_custom_set`) | `modify_mesh`: the three modes, weight curve, threshold, keep sharp (corner fan spaces), face influence (face strength attribute), vertex group; custom normal set without input normalization. | m2a | 2026-12-09 |
+| `crates/hcsmith-core/src/modstack/wireframe.rs` | `modifiers/intern/MOD_wireframe.cc`; `bmesh/tools/bmesh_wireframe.cc`; `bmesh/intern/bmesh_query.cc` | `WireframeModifier_do`, `BM_mesh_wireframe` (`use_tag` false), `BM_loop_calc_face_tangent`, `BM_loop_calc_face_angle`, `BM_edge_calc_face_tangent`, `BM_vert_calc_median_tagged_edge_length`. | m2a | 2026-12-09 |
+| `crates/hcsmith-core/src/modstack/weld.rs` | `modifiers/intern/MOD_weld.cc`; `geometry/intern/mesh_merge_verts.cc` | Weld context (vertex, edge, loop, face), collapsed and split faces, double faces, attribute mix, `ALL` (KD-tree duplicates) and `CONNECTED` modes, loose edges, vertex group. | m2a | 2026-12-09 |
+| `crates/hcsmith-core/src/modstack/msc_common.rs` | `blenlib/intern/math_vector.cc`, `math_vector_inline.c`, `math_geom.cc`; `blenkernel/BKE_attribute_math.hh` | The BLI vector helpers in float order (`normalize_v3`, `angle_*`, `shell_*`, `mid_v3_v3v3_angle_weighted`), `face_angles_calc`, the attribute mixers. | m2a | 2026-12-09 |
+| `crates/hcsmith-core/src/kdtree.rs` (`calc_duplicates_fast`) | `blenlib/BLI_kdtree_impl.h` (`deduplicate_recursive`, `kdtree_calc_duplicates_fast`) | Duplicate search with `use_index_order`. | m2a | 2026-12-09 |

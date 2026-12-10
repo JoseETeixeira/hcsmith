@@ -772,6 +772,7 @@ fn convert_ply_to_mesh(d: &PlyData, opt: &PlyImportOptions, warnings: &mut Vec<S
     if set_custom_normals {
         m.set_custom_normals(&d.vertex_normals, true);
     }
+    m.mark_builtin_present_from_values();
     m
 }
 

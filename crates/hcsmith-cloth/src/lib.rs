@@ -14,6 +14,7 @@ pub mod collision;
 pub mod drape;
 pub mod geom;
 pub mod implicit;
+pub mod mesh_op;
 pub mod npz;
 pub mod sdf;
 pub mod op;

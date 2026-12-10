@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/hcsmith-core", "crates/hcsmith-cli", "crates/hcsmith-bake", "crates/hcsmith-cloth", "crates/hcsmith-sculpt", "crates/hcsmith-py", "crates/hcsmith-image", "crates/hcsmith-fbx", "crates/hcsmith-formats"]
+members = ["crates/hcsmith-core", "crates/hcsmith-cli", "crates/hcsmith-bake", "crates/hcsmith-cloth", "crates/hcsmith-sculpt", "crates/hcsmith-py", "crates/hcsmith-image", "crates/hcsmith-fbx", "crates/hcsmith-formats", "crates/hcsmith-manifold"]
 
 [workspace.package]
 version = "0.1.0"

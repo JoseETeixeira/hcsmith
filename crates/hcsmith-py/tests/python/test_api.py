@@ -40,8 +40,12 @@ def cube(scene, name="cube"):
 
 @test
 def argv_after_double_dash():
-    assert "--" in sys.argv
-    assert hcsmith.argv == sys.argv[sys.argv.index("--") + 1:]
+    # hcsmith.argv: the arguments after "--" (the Blender script rule), else all script arguments. The test
+    # passes for "hcsmith py test_api.py -- DIR" (the cargo runner) and for "hcsmith py test_api.py".
+    if "--" in sys.argv:
+        assert hcsmith.argv == sys.argv[sys.argv.index("--") + 1:]
+    else:
+        assert hcsmith.argv == sys.argv[1:]
 
 
 @test
@@ -272,6 +276,42 @@ def sidecar_reader():
     assert act["channels_header"]["layers"][0]["strips"][0]["channelbags"][0]["fcurves"][0][0] == "location"
     import shutil
     shutil.rmtree(d)
+
+
+@test
+def matrix_world_uses_the_blender_euler_path():
+    # BKE_object_apply_mat4 then BKE_object_to_mat4 (Euler path): the values of Blender 5.2 after
+    # view_layer.update(), bit for bit (the census operand of patch P2 and a ZXY rotation).
+    s = hcsmith.new_scene()
+    m = [[-0.8513972163200378, -0.52452152967453, 0.0, 0.23240000009536743],
+         [0.52452152967453, -0.8513972163200378, 0.0, 0.14317500591278076],
+         [0.0, 0.0, 1.0, 0.21649999916553497], [0.0, 0.0, 0.0, 1.0]]
+    ob = s.objects.new("cutter", None)
+    s.collection.objects.link(ob)
+    ob.matrix_world = mu.Matrix(m)
+    assert [list(r) for r in ob.matrix_world] == m
+    assert list(ob.rotation_euler) == [0.0, -0.0, 2.589439630508423]
+    e = mu.Euler((0.7, -1.1, 1.9), "ZXY").to_matrix().to_4x4()
+    e[0][3], e[1][3], e[2][3] = 1.0, -1.5, 3.0
+    ob2 = s.objects.new("zxy", None)
+    s.collection.objects.link(ob2)
+    ob2.rotation_mode = "ZXY"
+    ob2.matrix_world = e
+    assert [list(r) for r in ob2.matrix_world] == [
+        [-0.6899436116218567, -0.2436274141073227, -0.681632936000824, 1.0],
+        [0.723770260810852, -0.24726548790931702, -0.6442176699638367, -1.5],
+        [-0.011595213785767555, -0.9378195405006409, 0.34692952036857605, 3.0], [0.0, 0.0, 0.0, 1.0]]
+    # Euler to Euler mode change keeps the values (BKE_rotMode_change_values)
+    ob3 = s.objects.new("mode", None)
+    s.collection.objects.link(ob3)
+    ob3.rotation_euler = (0.9, -0.4, 1.3)
+    ob3.rotation_mode = "ZYX"
+    assert list(ob3.rotation_euler) == [0.8999999761581421, -0.4000000059604645, 1.2999999523162842]
+    assert [list(r) for r in ob3.matrix_world][0] == [0.24638277292251587, -0.8874958753585815, -0.3894183337688446, 0.0]
+    # a native change of the quaternion leaves the Euler path (no stale Euler)
+    ob.rotation_mode = "QUATERNION"
+    ob.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+    close(list(ob.matrix_world[0])[:3], [1.0, 0.0, 0.0])
 
 
 def main():

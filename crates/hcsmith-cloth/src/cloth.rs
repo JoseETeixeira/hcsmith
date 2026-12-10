@@ -152,11 +152,10 @@ pub struct Spring {
     pub ij: u32,
     pub kl: u32,
     pub mn: i32,
-    /// Vertices of the first and second face of a bending spring (triangles: 3 each).
-    pub pa: [u32; 3],
-    pub pb: [u32; 3],
-    /// 3 for a bending spring, 0 otherwise (`la`, `lb`).
-    pub la: u8,
+    /// Vertices of the first and second face of an angular bending spring (`pa`, `la`, `pb`, `lb`).
+    /// Empty when the spring has no bending part.
+    pub pa: Vec<u32>,
+    pub pb: Vec<u32>,
     pub restlen: f32,
     pub restang: f32,
     pub typ: u32,
@@ -171,8 +170,13 @@ pub struct ClothInput {
     pub positions: Vec<V3>,
     /// Rest positions (`xrest`); None = the start positions.
     pub rest: Option<Vec<V3>>,
-    /// Triangles (each one is a face).
+    /// Triangles: the collision triangles (Blender `vert_tris`, the mesh corner triangles). When
+    /// `faces` is None, each triangle is also a face.
     pub tris: Vec<[u32; 3]>,
+    /// The mesh faces (polygons, corner order) for the springs (`cloth_build_springs`): faces with more
+    /// than 3 corners add shear springs, and the angular bending springs use the full faces.
+    /// None = the triangles are the faces.
+    pub faces: Option<Vec<Vec<u32>>>,
     /// Edges in mesh order. Edges that no face uses are loose edges (sewing).
     /// None = make them from the triangles (first use order) plus `loose_edges`.
     pub edges: Option<Vec<[u32; 2]>>,
@@ -212,6 +216,8 @@ pub struct Cloth {
     /// A value below 1 damps the collision push-out velocity too (air damping acts only before the
     /// collision step).
     pub velocity_scale: f32,
+    /// `sim_parms->timescale` of the current step (1, or the frame count of a frame jump).
+    pub timescale: f32,
 }
 
 fn ordered(a: u32, b: u32) -> (u32, u32) {
@@ -313,9 +319,10 @@ impl Cloth {
             gravity_frame: None,
             time_s: [0.0; 3],
             velocity_scale: 1.0,
+            timescale: 1.0,
         };
         cloth.apply_vgroup(input);
-        cloth.build_springs(&edges)?;
+        cloth.build_springs(&edges, input.faces.as_deref())?;
         // SIM_cloth_solver_init
         let nondiag = cloth.springs.iter().map(|sp| if sp.typ == crate::cloth::SPRING_BENDING_HAIR { 3 } else { 1 }).sum::<usize>();
         cloth.id = ImplicitData::new(n, nondiag);
@@ -405,31 +412,59 @@ impl Cloth {
         sin.atan2(cos)
     }
 
-    /// `cloth_build_springs` for triangle faces with the angular bending model.
+    /// `cloth_add_shear_bend_spring(i, j, k)` with the angular bending model: the shear spring between
+    /// corners `j` and `k` of face `f`, with the bending data of the two parts of the face
+    /// (`pa` = corners j..=k, `pb` = corners 0..=j then k..).
+    fn shear_bend_spring(&self, f: &[u32], j: usize, k: usize) -> Spring {
+        let (a, b) = ordered(f[j], f[k]);
+        let mut sp = Spring { ij: a, kl: b, ..Default::default() };
+        let sf = self.shrink_factor(a as usize, b as usize);
+        sp.restlen = len_v3v3(self.verts[b as usize].xrest, self.verts[a as usize].xrest) * sf;
+        sp.typ |= SPRING_SHEAR;
+        sp.lin_stiffness = (self.verts[b as usize].shear_stiff + self.verts[a as usize].shear_stiff) / 2.0;
+        sp.typ |= SPRING_BENDING;
+        sp.pa = f[j..=k].to_vec();
+        sp.pb = f[..=j].iter().chain(f[k..].iter()).copied().collect();
+        sp.mn = -1;
+        sp.restang = self.spring_angle_rest(a as usize, b as usize, &sp.pa, &sp.pb);
+        sp.ang_stiffness = (self.verts[a as usize].bend_stiff + self.verts[b as usize].bend_stiff) / 2.0;
+        sp
+    }
+
+    /// `cloth_build_springs` with the angular bending model (faces: triangles, quads, n-gons).
     /// Springs are stored in creation order; Blender prepends to a linked list, so all loops
     /// over springs run in reverse order (`iter().rev()`), as Blender does.
-    fn build_springs(&mut self, edges: &[[u32; 2]]) -> Result<(), String> {
+    fn build_springs(&mut self, edges: &[[u32; 2]], faces: Option<&[Vec<u32>]>) -> Result<(), String> {
         let n = self.verts.len();
         for e in edges {
             if e[0] as usize >= n || e[1] as usize >= n {
                 return Err(format!("edge {:?} uses a vertex index >= {n}", e));
             }
         }
+        let faces: Vec<Vec<u32>> = match faces {
+            Some(f) => f.to_vec(),
+            None => self.tris.iter().map(|t| t.to_vec()).collect(),
+        };
+        for f in &faces {
+            if f.len() < 3 || f.iter().any(|&v| v as usize >= n) {
+                return Err(format!("face {:?} has less than 3 corners or a vertex index >= {n}", f));
+            }
+        }
         // loose edges: edges that no face uses
         let mut face_edges = std::collections::HashSet::new();
-        for t in &self.tris {
-            for k in 0..3 {
-                face_edges.insert(ordered(t[k], t[(k + 1) % 3]));
+        for f in &faces {
+            for k in 0..f.len() {
+                face_edges.insert(ordered(f[k], f[(k + 1) % f.len()]));
             }
         }
         let mut edge_index = std::collections::HashMap::new();
         for (i, e) in edges.iter().enumerate() {
             edge_index.insert(ordered(e[0], e[1]), i);
         }
-        for t in &self.tris {
-            for k in 0..3 {
-                if !edge_index.contains_key(&ordered(t[k], t[(k + 1) % 3])) {
-                    return Err(format!("triangle {:?} has an edge that is not in the edge list", t));
+        for f in &faces {
+            for k in 0..f.len() {
+                if !edge_index.contains_key(&ordered(f[k], f[(k + 1) % f.len()])) {
+                    return Err(format!("face {:?} has an edge that is not in the edge list", f));
                 }
             }
         }
@@ -461,31 +496,46 @@ impl Cloth {
             avg /= struct_real as f32;
         }
         self.avg_spring_len = avg;
-        // Angular bending springs along structural springs (faces = triangles).
+        // Per face: the shear springs of faces with more than 3 corners (`cloth_add_shear_bend_spring`,
+        // created after the structural springs), then the angular bending data of the structural
+        // springs along the face edges (`spring_ref`: the second face adds it, a third face removes it).
         let mut refs: Vec<(u32, usize)> = vec![(0, 0); edges.len()]; // (face count, first face)
-        for (fi, t) in self.tris.iter().enumerate() {
-            for k in 0..3 {
-                let ei = edge_index[&ordered(t[k], t[(k + 1) % 3])];
+        for (fi, f) in faces.iter().enumerate() {
+            let nf = f.len();
+            if nf > 3 {
+                for j in 1..nf - 1 {
+                    if j > 1 {
+                        let sp = self.shear_bend_spring(f, 0, j);
+                        springs.push(sp);
+                    }
+                    for k in j + 2..nf {
+                        let sp = self.shear_bend_spring(f, j, k);
+                        springs.push(sp);
+                    }
+                }
+            }
+            for k in 0..nf {
+                let ei = edge_index[&ordered(f[k], f[(k + 1) % nf])];
                 refs[ei].0 += 1;
                 if refs[ei].0 == 1 {
                     refs[ei].1 = fi;
                 } else if refs[ei].0 == 2 {
-                    let first = self.tris[refs[ei].1];
-                    let sp = &mut springs[ei];
-                    sp.typ |= SPRING_BENDING;
-                    sp.pa = first;
-                    sp.pb = *t;
-                    sp.la = 3;
-                    sp.mn = ei as i32;
-                    let (i, j, pa, pb) = (sp.ij as usize, sp.kl as usize, sp.pa, sp.pb);
+                    let (i, j) = (springs[ei].ij as usize, springs[ei].kl as usize);
+                    let pa = faces[refs[ei].1].clone();
+                    let pb = f.clone();
                     let ra = self.spring_angle_rest(i, j, &pa, &pb);
                     let sp = &mut springs[ei];
+                    sp.typ |= SPRING_BENDING;
+                    sp.pa = pa;
+                    sp.pb = pb;
+                    sp.mn = ei as i32;
                     sp.restang = ra;
                     sp.ang_stiffness = (self.verts[i].bend_stiff + self.verts[j].bend_stiff) / 2.0;
                 } else if refs[ei].0 == 3 {
                     let sp = &mut springs[ei];
                     sp.typ &= !SPRING_BENDING;
-                    sp.la = 0;
+                    sp.pa = Vec::new();
+                    sp.pb = Vec::new();
                 }
             }
         }
@@ -503,8 +553,8 @@ impl Cloth {
                 let sf = if typ & (SPRING_STRUCTURAL | SPRING_SHEAR | SPRING_BENDING) != 0 { self.shrink_factor(i, j) } else { 1.0 };
                 self.springs[k].restlen = len_v3v3(self.verts[j].xrest, self.verts[i].xrest) * sf;
                 if typ & SPRING_BENDING != 0 {
-                    let (pa, pb) = (self.springs[k].pa, self.springs[k].pb);
-                    self.springs[k].restang = self.spring_angle_rest(i, j, &pa, &pb);
+                    let ra = self.spring_angle_rest(i, j, &self.springs[k].pa, &self.springs[k].pb);
+                    self.springs[k].restang = ra;
                 }
             }
             if typ & SPRING_STRUCTURAL != 0 {
@@ -529,8 +579,7 @@ impl Cloth {
             let scaling = s.bending + sp.ang_stiffness * (s.bending_max - s.bending).abs();
             let kk = scaling * sp.restlen * 0.1;
             let (i, j, damp, restang) = (sp.ij as usize, sp.kl as usize, s.bending_damping, sp.restang);
-            let (pa, pb) = (sp.pa, sp.pb);
-            self.id.force_spring_angular(i, j, &pa, &pb, restang, kk, damp);
+            self.id.force_spring_angular(i, j, &self.springs[k].pa, &self.springs[k].pb, restang, kk, damp);
         }
         let s = &self.s;
         let sp = &self.springs[k];
@@ -598,6 +647,24 @@ impl Cloth {
     /// `do_step_cloth` + `SIM_cloth_solve`: simulate one frame. The pin goals stay at the
     /// start positions (static base mesh).
     pub fn step_frame(&mut self, colliders: &mut [Collider]) -> SolverResult {
+        self.step_frame_scaled(colliders, 1.0)
+    }
+
+    /// `SIM_cloth_solver_set_positions`: the solver state from the vertex positions and velocities
+    /// (world space), as after a point cache read.
+    pub fn set_state(&mut self, x: &[V3], v: &[V3]) {
+        for (i, vert) in self.verts.iter_mut().enumerate() {
+            vert.x = x[i];
+            vert.v = v[i];
+            self.id.x[i] = x[i];
+            self.id.v[i] = v[i];
+        }
+    }
+
+    /// `step_frame` with `sim_parms->timescale` (`clothModifier_do`: `timescale *= framenr - simframe`,
+    /// one step over a frame jump; `time_scale` = 1).
+    pub fn step_frame_scaled(&mut self, colliders: &mut [Collider], timescale: f32) -> SolverResult {
+        self.timescale = timescale;
         // do_step_cloth
         for v in self.verts.iter_mut() {
             v.xold = v.xconst;
@@ -609,7 +676,8 @@ impl Cloth {
         }
         // SIM_cloth_solve
         let steps = self.s.steps_per_frame.max(1);
-        let dt = 1.0f32 / steps as f32; // sim_parms->dt * timescale (timescale = 1)
+        let sim_dt = 1.0f32 / steps as f32; // sim_parms->dt
+        let dt = sim_dt * timescale;
         let n = self.verts.len();
         let mut worst = SolverResult { success: true, iterations: 0, error: 0.0 };
         if self.s.use_pins {
@@ -621,7 +689,7 @@ impl Cloth {
             }
         }
         let mut step = 0.0f32;
-        let tf = 1.0f32;
+        let tf = timescale;
         while step < tf {
             let t0 = std::time::Instant::now();
             self.setup_constraints();
@@ -633,7 +701,7 @@ impl Cloth {
             worst.success &= r.success;
             worst.iterations = worst.iterations.max(r.iterations);
             worst.error = worst.error.max(r.error);
-            self.solve_collisions(colliders, step, dt);
+            self.solve_collisions(colliders, step, dt, timescale);
             if self.velocity_scale != 1.0 {
                 let k = self.velocity_scale;
                 for v in self.id.vnew.iter_mut() {
@@ -665,12 +733,12 @@ impl Cloth {
     }
 
     /// `cloth_solve_collisions`
-    fn solve_collisions(&mut self, colliders: &mut [Collider], step: f32, dt: f32) {
+    fn solve_collisions(&mut self, colliders: &mut [Collider], step: f32, dt: f32, timescale: f32) {
         if !(self.s.collision || self.s.self_collision) {
             return;
         }
         let steps = self.s.steps_per_frame.max(1);
-        let time_multiplier = 1.0 / (1.0 / steps as f32);
+        let time_multiplier = 1.0 / (1.0 / steps as f32 * timescale);
         self.id.solve_positions(dt);
         let n = self.verts.len();
         for i in 0..n {
@@ -678,7 +746,7 @@ impl Cloth {
             self.verts[i].tv = sub(self.verts[i].tx, self.verts[i].txold);
             self.verts[i].dcvel = ZERO3;
         }
-        if collision::cloth_bvh_collision(self, colliders, step, dt) != 0 {
+        if collision::cloth_bvh_collision(self, colliders, step / timescale, dt / timescale) != 0 {
             for i in 0..n {
                 if self.s.use_pins && self.verts[i].flags & VERT_PINNED != 0 {
                     continue;

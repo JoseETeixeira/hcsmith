@@ -11,9 +11,13 @@ serde_json.workspace = true
 glam.workspace = true
 meshopt.workspace = true
 boolmesh.workspace = true
+hcsmith-manifold = { path = "../hcsmith-manifold" }
 image.workspace = true
 base64.workspace = true
 flate2 = "1"
+num-bigint = "0.4"
+num-rational = "0.4"
+num-traits = "0.2"
 
 [build-dependencies]
 cc = "1"

@@ -3315,6 +3315,85 @@ fn quat_to_axis_angle(q: &[f32; 4]) -> ([f32; 3], f32) {
     }
     (axis, angle)
 }
+/// `BKE_object_apply_mat4` for an object with an Euler rotation mode (no parent, zero deltas):
+/// `mat4_to_loc_rot_size`, then `BKE_object_mat3_to_rot` (`mat3_normalized_to_quat`, the `drot`
+/// correction, `quat_to_eulO`). Returns location, Euler and scale.
+pub fn object_apply_mat4_eulo(m: &M4, order: usize) -> ([f32; 3], [f32; 3], [f32; 3]) {
+    let mut rot = [[0f32; 3]; 3];
+    let mut size = [0f32; 3];
+    for c in 0..3 {
+        let (r, l) = normalize3([m[c][0], m[c][1], m[c][2]]);
+        rot[c] = r;
+        size[c] = l;
+    }
+    if determinant_m3_array(&rot) < 0.0 {
+        negate_m3(&mut rot);
+        size = [-size[0], -size[1], -size[2]];
+    }
+    let quat = mat3_normalized_to_quat_with_checks(rot);
+    let d = eulo_to_quat([0.0; 3], order);
+    let quat = mul_qt_qtqt(&[d[0], -d[1], -d[2], -d[3]], &quat);
+    let eul = mat3_normalized_to_eulo(&quat_to_mat3(&quat), order);
+    ([m[3][0], m[3][1], m[3][2]], eul, size)
+}
+/// `BKE_object_to_mat4` for an Euler rotation mode (zero deltas): `eulO_to_mat3` of the rotation
+/// and of `drot`, `mul_m3_m3m3(drot, rot)`, then the scale matrix, then `loc + dloc`.
+pub fn object_to_mat4_eulo(loc: [f32; 3], eul: [f32; 3], size: [f32; 3], order: usize) -> M4 {
+    let rot = mul_m3_m3m3(&eulo_to_mat3([0.0; 3], order), &eulo_to_mat3(eul, order));
+    let mut smat = [[0f32; 3]; 3];
+    for i in 0..3 {
+        smat[i][i] = size[i] * 1.0;
+    }
+    let r = mul_m3_m3m3(&rot, &smat);
+    [
+        [r[0][0], r[0][1], r[0][2], 0.0],
+        [r[1][0], r[1][1], r[1][2], 0.0],
+        [r[2][0], r[2][1], r[2][2], 0.0],
+        [loc[0] + 0.0, loc[1] + 0.0, loc[2] + 0.0, 1.0],
+    ]
+}
+/// `mul_m4_m4m4` with the SSE2 sum order of Blender: `R[j] = (B[j][0] A[0] + B[j][1] A[1]) +
+/// (B[j][2] A[2] + B[j][3] A[3])`. Private helper for the parent matrix of the Euler path; 16 floats
+/// each, column major.
+#[pyfunction]
+pub fn _mul_m4_m4m4(a: Vec<f32>, b: Vec<f32>) -> PyResult<Vec<f32>> {
+    if a.len() != 16 || b.len() != 16 {
+        return Err(PyValueError::new_err("_mul_m4_m4m4: expected 16 floats for each matrix"));
+    }
+    let mut r = vec![0f32; 16];
+    for j in 0..4 {
+        for k in 0..4 {
+            r[j * 4 + k] = (b[j * 4] * a[k] + b[j * 4 + 1] * a[4 + k]) + (b[j * 4 + 2] * a[8 + k] + b[j * 4 + 3] * a[12 + k]);
+        }
+    }
+    Ok(r)
+}
+/// Private helper of `Object.matrix_world = M` (Euler rotation mode): `M` is 16 floats, column
+/// major. Returns (location, euler, scale) as Blender stores them.
+#[pyfunction]
+pub fn _object_apply_mat4(m: Vec<f32>, order: &str) -> PyResult<(Vec<f32>, Vec<f32>, Vec<f32>)> {
+    if m.len() != 16 {
+        return Err(PyValueError::new_err("_object_apply_mat4: expected 16 floats"));
+    }
+    let mut m4 = [[0f32; 4]; 4];
+    for c in 0..4 {
+        for r in 0..4 {
+            m4[c][r] = m[c * 4 + r];
+        }
+    }
+    let (l, e, s) = object_apply_mat4_eulo(&m4, order_index(order)?);
+    Ok((l.to_vec(), e.to_vec(), s.to_vec()))
+}
+/// Private helper of `Object.matrix_*` (Euler rotation mode): the matrix that the Blender
+/// depsgraph composes, 16 floats, column major.
+#[pyfunction]
+pub fn _object_to_mat4(loc: Vec<f32>, eul: Vec<f32>, size: Vec<f32>, order: &str) -> PyResult<Vec<f32>> {
+    if loc.len() != 3 || eul.len() != 3 || size.len() != 3 {
+        return Err(PyValueError::new_err("_object_to_mat4: expected 3 floats for each value"));
+    }
+    let m = object_to_mat4_eulo([loc[0], loc[1], loc[2]], [eul[0], eul[1], eul[2]], [size[0], size[1], size[2]], order_index(order)?);
+    Ok(m.iter().flat_map(|c| c.iter().copied()).collect())
+}
 pub fn mul_m3_m3m3(a: &M3, b: &M3) -> M3 {
     let mut r = [[0f32; 3]; 3];
     for j in 0..3 {
@@ -4464,6 +4543,9 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Euler>()?;
     m.add_class::<Color>()?;
     m.add_function(wrap_pyfunction!(_wrapped, &m)?)?;
+    m.add_function(wrap_pyfunction!(_object_apply_mat4, &m)?)?;
+    m.add_function(wrap_pyfunction!(_object_to_mat4, &m)?)?;
+    m.add_function(wrap_pyfunction!(_mul_m4_m4m4, &m)?)?;
     m.add("__name__", "hcsmith.math")?;
     let g = PyModule::new(py, "geometry")?;
     g.add("__doc__", "hcsmith.math.geometry: mathutils.geometry functions.")?;

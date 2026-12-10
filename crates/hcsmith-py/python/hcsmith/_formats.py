@@ -137,9 +137,11 @@ def _save_obj(scene, path, objects=None, forward_axis="NEGATIVE_Z", up_axis="Y",
         raise NotImplementedError("obj export: export_animation is not supported")
     obs = _export_objects(scene, objects, export_selected_objects)
     items = []
-    for ob in obs:
-        me = ob.data
-        items.append((ob.name, me.name, me._d, _export_transform(ob), list(me._d.materials())))
+    from . import _modstack
+    with _modstack.applied(scene, obs if apply_modifiers else [], keep_armature=False):
+        for ob in obs:
+            me = ob.data
+            items.append((ob.name, me.name, me._d, _export_transform(ob), list(me._d.materials())))
     opt = {"forward_axis": forward_axis, "up_axis": up_axis, "global_scale": float(global_scale),
            "apply_transform": bool(apply_transform), "export_uv": bool(export_uv),
            "export_normals": bool(export_normals), "export_colors": bool(export_colors),
@@ -159,7 +161,9 @@ def _save_ply(scene, path, objects=None, forward_axis="Y", up_axis="Z", global_s
     """``bpy.ops.wm.ply_export``: the same bytes as the Blender exporter (mesh objects)."""
     _check_unused("ply export", unused, ("filepath", "check_existing", "filter_glob", "collection"))
     obs = _export_objects(scene, objects, export_selected_objects)
-    items = [(ob.data._d, _export_transform(ob)) for ob in obs]
+    from . import _modstack
+    with _modstack.applied(scene, obs if apply_modifiers else [], keep_armature=False):
+        items = [(ob.data._d, _export_transform(ob)) for ob in obs]
     opt = {"forward_axis": forward_axis, "up_axis": up_axis, "global_scale": float(global_scale),
            "export_uv": bool(export_uv), "export_normals": bool(export_normals),
            "export_colors": export_colors, "export_attributes": bool(export_attributes),

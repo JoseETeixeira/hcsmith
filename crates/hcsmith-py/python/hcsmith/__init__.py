@@ -97,6 +97,7 @@ _hooks = {
     "object_data": None,  # f(ob) -> datablock or None (M5-B: the Armature datablock)
     "objects_new": None,  # f(scene, name, data) -> Object, for data that is not a Mesh (M5-B)
     "to_mesh": None,  # f(ob, mesh) -> deformed Mesh or None (M5-B: the armature deform of the shape key mix)
+    "modifier_stack": None,  # f(ob, mesh) -> Mesh: the modifier stack (MODSTACK); when set, "to_mesh" is not called
 }
 
 # Called by Scene.frame_set(frame, subframe) after the frame changes, in list order:
@@ -284,6 +285,14 @@ class MeshEdge:
     def key(self):
         a, b = self.vertices
         return (a, b) if a < b else (b, a)
+
+    @property
+    def use_edge_sharp(self):
+        return self._me._d.sharp_edge_at(self.index)
+
+    @use_edge_sharp.setter
+    def use_edge_sharp(self, v):
+        self._me._d.set_sharp_edge(self.index, bool(v))
 
     def __repr__(self):
         return "<MeshEdge %d %r>" % (self.index, self.vertices)
@@ -578,6 +587,24 @@ class MeshUVLoopLayer:
     def uv(self):
         return _UVData(self)
 
+    @property
+    def active(self):
+        return self._me._d.uv_active_index() == self._idx()
+
+    @active.setter
+    def active(self, v):
+        if v:
+            self._me._d.set_uv_active(self._idx())
+
+    @property
+    def active_render(self):
+        return self._me._d.uv_default_index() == self._idx()
+
+    @active_render.setter
+    def active_render(self, v):
+        if v:
+            self._me._d.set_uv_default(self._idx())
+
     def __eq__(self, other):
         return isinstance(other, MeshUVLoopLayer) and other._me == self._me and other.name == self.name
 
@@ -616,7 +643,7 @@ class UVLoopLayers(_Seq):
         while name in names:
             k += 1
             name = "%s.%03d" % (base, k)
-        self._me._d.uv_new(name)
+        self._me._d.uv_new(name, bool(do_init))
         return MeshUVLoopLayer(self._me, name)
 
     def remove(self, layer):
@@ -624,8 +651,29 @@ class UVLoopLayers(_Seq):
 
     @property
     def active(self):
-        names = self._me._d.uv_names()
-        return MeshUVLoopLayer(self._me, names[0]) if names else None
+        i = self._me._d.uv_active_index()
+        return MeshUVLoopLayer(self._me, self._me._d.uv_names()[i]) if i >= 0 else None
+
+    @active.setter
+    def active(self, layer):
+        """Blender 5.2 keeps the active map by name; None gives no active map."""
+        if layer is None:
+            self._me._d.set_uv_active(-1)
+            return
+        if not isinstance(layer, MeshUVLoopLayer) or layer._me != self._me:
+            raise TypeError("bpy_struct: item.attr = val: MeshUVLoopLayers.active expected a MeshUVLoopLayer of this mesh")
+        self._me._d.set_uv_active(layer._idx())
+
+    @property
+    def active_index(self):
+        return self._me._d.uv_active_index()
+
+    @active_index.setter
+    def active_index(self, i):
+        # Blender ignores an index out of range.
+        i = int(i)
+        if 0 <= i < self._len():
+            self._me._d.set_uv_active(i)
 
 
 class _ColorAttribute:
@@ -955,6 +1003,11 @@ class Mesh:
         self._d.name = str(v)
 
     @property
+    def has_custom_normals(self):
+        """Blender ``Mesh.has_custom_normals`` (read only): the mesh has the ``custom_normal`` attribute."""
+        return any(a[0] == "custom_normal" for a in self._d.attribute_list())
+
+    @property
     def vertices(self):
         return MeshVertices(self)
 
@@ -1116,7 +1169,43 @@ class Object:
             return list(st["euler"])
         if key == "rotation_axis_angle":
             return list(st["axis_angle"])
+        if key in ("matrix_world", "matrix_local", "matrix_basis"):
+            m = self._euler_matrix(key)
+            if m is not None:
+                return m
         return self._s._d.node_get(self._uid, key)
+
+    def _euler_local(self):
+        """The basis matrix of the Blender depsgraph (BKE_object_to_mat4, Euler path) when the object
+        has an Euler rotation mode and the native quaternion is still the one of that Euler. Else None."""
+        st = self._s._rot(self._uid)
+        if st["mode"] not in _EULER_ORDERS:
+            return None
+        d = self._s._d
+        if st.get("q") != d.node_get(self._uid, "rotation_quaternion"):
+            return None
+        return _n.math._object_to_mat4(d.node_get(self._uid, "location"), st["euler"],
+                                       d.node_get(self._uid, "scale"), st["mode"])
+
+    def _euler_matrix(self, key):
+        local = self._euler_local()
+        if key != "matrix_world":
+            return local
+        p = self.parent
+        pw = None if p is None else p._euler_matrix("matrix_world")
+        if pw is None:
+            return local if p is None else (None if local is None else self._parent_mul(p, local))
+        if local is None:
+            local = self._s._d.node_get(self._uid, "matrix_local")
+        return _n.math._mul_m4_m4m4(pw, local)
+
+    def _parent_mul(self, p, local):
+        # solve_parenting: parent world @ parentinv (identity in hcsmith) @ basis, SSE2 sum order
+        return _n.math._mul_m4_m4m4(self._s._d.node_get(p._uid, "matrix_world"), local)
+
+    def _keep_euler_quat(self, st):
+        """Record the native quaternion that belongs to st["euler"] (see _euler_local)."""
+        st["q"] = self._s._d.node_get(self._uid, "rotation_quaternion")
 
     def _hcs_set(self, key, v):
         v = [float(x) for x in v]
@@ -1126,6 +1215,7 @@ class Object:
             if st["mode"] in _EULER_ORDERS:
                 q = math.Euler(v[:3], st["mode"]).to_quaternion()
                 self._s._d.node_set(self._uid, "rotation_quaternion", list(q))
+                self._keep_euler_quat(st)
             return
         if key == "rotation_axis_angle":
             st["axis_angle"] = v[:4]
@@ -1142,13 +1232,21 @@ class Object:
         m = math.Matrix(_flat_rows(flat, 4))
         if key == "matrix_world" and self.parent is not None:
             m = self.parent.matrix_world.inverted_safe() @ m
+        st = self._s._rot(self._uid)
+        if st["mode"] in _EULER_ORDERS:
+            # BKE_object_apply_mat4: location, Euler (through a quaternion, as Blender) and scale
+            loc, eul, sca = _n.math._object_apply_mat4(_matrix_flat(m), st["mode"])
+            d = self._s._d
+            d.node_set(self._uid, "location", loc)
+            d.node_set(self._uid, "rotation_quaternion", list(math.Euler(eul, st["mode"]).to_quaternion()))
+            d.node_set(self._uid, "scale", sca)
+            st["euler"] = list(eul)
+            self._keep_euler_quat(st)
+            return
         loc, rot, sca = m.decompose()
         self._s._d.node_set(self._uid, "location", list(loc))
         self._s._d.node_set(self._uid, "rotation_quaternion", list(rot))
         self._s._d.node_set(self._uid, "scale", list(sca))
-        st = self._s._rot(self._uid)
-        if st["mode"] in _EULER_ORDERS:
-            st["euler"] = list(rot.to_euler(st["mode"]))
 
     @property
     def name(self):
@@ -1245,7 +1343,12 @@ class Object:
         q = math.Quaternion(self._s._d.node_get(self._uid, "rotation_quaternion"))
         # BKE_rotMode_change_values: the new mode gets the current rotation.
         if mode in _EULER_ORDERS:
-            st["euler"] = list(q.to_euler(mode))
+            if st["mode"] in _EULER_ORDERS:
+                # BKE_rotMode_change_values: Euler to Euler keeps the values (the new order reads them)
+                self._s._d.node_set(self._uid, "rotation_quaternion", list(math.Euler(st["euler"], mode).to_quaternion()))
+            else:
+                st["euler"] = list(q.to_euler(mode))
+            self._keep_euler_quat(st)
         elif mode == "AXIS_ANGLE":
             axis, angle = q.to_axis_angle()
             st["axis_angle"] = [angle] + list(axis)
@@ -1313,7 +1416,7 @@ class Object:
 
     @property
     def users_collection(self):
-        return (self._s.collection,)
+        return _collection.users_collection(self)
 
     @property
     def modifiers(self):
@@ -1326,7 +1429,9 @@ class Object:
     @property
     def extras(self):
         """glTF node extras (custom properties of the Blender importer)."""
-        return _json.loads(self._s._d.node_extras(self._uid))
+        e = _json.loads(self._s._d.node_extras(self._uid))
+        e.pop("hcsmith_import_root", None)  # the marker of the importer armature (native_scene.rs)
+        return e
 
     @extras.setter
     def extras(self, v):
@@ -1372,13 +1477,17 @@ class Object:
 
     def to_mesh(self, preserve_all_data_layers=False, depsgraph=None):
         """The evaluated mesh in the Blender order: a copy with the shape key mix (lane M5-A), then the
-        armature deform of that mix (``_hooks["to_mesh"]``, lane M5-B), then the ``_mesh_eval_handlers``."""
+        modifier stack (``_hooks["modifier_stack"]``, MODSTACK; its ARMATURE row is the M5-B deform), then
+        the ``_mesh_eval_handlers``."""
         me = self.data
         if me is None or type(me).__name__ != "Mesh":
             return None if me is None else me.copy()
         out = _shapekeys.evaluate_mesh(self, me)
+        stack = _hooks["modifier_stack"]
         h = _hooks["to_mesh"]
-        if h is not None:
+        if stack is not None:
+            out = stack(self, out)
+        elif h is not None:
             ev = h(self, out)
             if ev is not None:
                 out = ev
@@ -1392,6 +1501,8 @@ class Object:
     def copy(self):
         me = self.data
         uid = self._s._d.new_object(self.name, None if me is None else me._d)
+        # A Blender copy is in no collection until a link (users_collection is empty).
+        self._s._unlinked.add(uid)
         ob = Object(self._s, uid)
         st = self._s._rot(self._uid)
         self._s._rotstate[uid] = {k: (list(v) if isinstance(v, list) else v) for k, v in st.items()}
@@ -1428,50 +1539,6 @@ def _new_wrapped_matrix(owner, key):
 # ------------------------------------------------------------------------------------------------
 
 
-class _Collection:
-    """The scene collection (``scene.collection``): link and unlink objects."""
-
-    __slots__ = ("_s",)
-
-    def __init__(self, scene):
-        self._s = scene
-
-    @property
-    def name(self):
-        return "Scene Collection"
-
-    @property
-    def objects(self):
-        return _CollectionObjects(self._s)
-
-    @property
-    def children(self):
-        return ()
-
-    @property
-    def all_objects(self):
-        return self._s.objects
-
-
-class _CollectionObjects:
-    __slots__ = ("_s",)
-
-    def __init__(self, scene):
-        self._s = scene
-
-    def link(self, ob):
-        self._s._unlinked.discard(ob._uid)
-
-    def unlink(self, ob):
-        self._s._unlinked.add(ob._uid)
-
-    def __iter__(self):
-        return iter(self._s.objects)
-
-    def __len__(self):
-        return len(self._s.objects)
-
-
 class ObjectList:
     """``scene.objects``: objects in the order of the Blender importer (depth-first from the scene
     roots), by index or name. Note: ``bpy.data.objects`` in Blender is sorted by name; use
@@ -1483,7 +1550,13 @@ class ObjectList:
         self._s = scene
 
     def _all(self):
-        return [Object(self._s, u) for u in self._s._d.object_order() if u not in self._s._unlinked]
+        sc = self._s
+        out = [u for u in sc._d.object_order() if u not in sc._unlinked]
+        if sc._root_children:
+            # objects of the collections under the scene collection (bpy.data.collections)
+            have = set(out)
+            out += [u for u in _collection.scene_uids(sc) if u not in have]
+        return [Object(sc, u) for u in out]
 
     def __len__(self):
         return len(self._all())
@@ -1537,6 +1610,7 @@ class ObjectList:
     def remove(self, ob, do_unlink=True):
         self._s._d.remove_objects([ob._uid])
         self._s._unlinked.discard(ob._uid)
+        _collection.forget_object(self._s, ob._uid)
 
 
 class MeshList:
@@ -1608,11 +1682,12 @@ class MaterialList:
 
 
 class _Render:
-    """``Scene.render``: the frame rate (``fps / fps_base`` frames each second)."""
+    """``Scene.render``: the frame rate (``fps / fps_base`` frames each second). ``_render.py``
+    (M6) replaces this class with RenderSettings."""
 
     __slots__ = ("fps", "fps_base")
 
-    def __init__(self):
+    def __init__(self, scene=None):
         self.fps = 24
         self.fps_base = 1.0
 
@@ -1629,10 +1704,12 @@ class Scene:
         self._rotstate = {}
         self._selected = set()
         self._hidden = set()
-        self._unlinked = set()
+        self._unlinked = set()  # objects that are not in the scene collection
+        self._cols = []  # bpy.data.collections (records, creation order)
+        self._root_children = []  # collections linked to the scene collection
         self.active_object = None
         self._frame = [1, 1, 250, 0.0]  # frame_current, frame_start, frame_end, subframe
-        self.render = _Render()
+        self.render = _Render(self)
 
     def _rot(self, uid):
         st = self._rotstate.get(uid)
@@ -1687,7 +1764,12 @@ class Scene:
 
     @property
     def collection(self):
-        return _Collection(self)
+        return _collection.SceneCollection(self)
+
+    @property
+    def collections(self):
+        """``bpy.data.collections`` of this scene (see ``hcsmith._collection``)."""
+        return _collection.CollectionList(self)
 
     @property
     def source(self):
@@ -1717,11 +1799,12 @@ class Scene:
         return [Object(self, u) for u in uids]
 
     def save(self, path, normals=True, texcoords=True, colors=False, materials=True, objects=None, morph=True,
-             morph_normal=True, **options):
+             morph_normal=True, export_apply=False, **options):
         """Write a file. .glb/.gltf: changed meshes are written with the Blender exporter rules;
         other meshes keep their primitives. ``objects``: only these objects. ``normals``,
         ``texcoords``, ``colors``, ``materials``, ``morph``, ``morph_normal``: like the export_scene.gltf
-        options (``export_morph``, ``export_morph_normal``). Other
+        options (``export_morph``, ``export_morph_normal``). ``export_apply``: the modifier stacks are
+        applied (not the ARMATURE rows: the skins stay), like the glTF exporter option. Other
         extensions come from the format table (``hcsmith.formats()``) and take ``objects`` and
         their own ``options``."""
         ext = _ext(path)
@@ -1742,8 +1825,10 @@ class Scene:
             _flush_actions(self)
         uids = None if objects is None else [ob._uid for ob in objects]
         if uids is None and self._unlinked:
-            uids = [u for u in self._d.node_uids() if u not in self._unlinked]
-        self._d.save(str(path), normals, texcoords, colors, materials, uids, bool(morph), bool(morph_normal))
+            inside = set(_collection.scene_uids(self))
+            uids = [u for u in self._d.node_uids() if u not in self._unlinked or u in inside]
+        with _modstack.applied(self, objects if export_apply else [], keep_armature=True):
+            self._d.save(str(path), normals, texcoords, colors, materials, uids, bool(morph), bool(morph_normal))
 
     def remove(self, objects):
         self._d.remove_objects([ob._uid for ob in objects])
@@ -1876,6 +1961,10 @@ class _Data:
         return context.scene.materials
 
     @property
+    def collections(self):
+        return context.scene.collections
+
+    @property
     def images(self):
         return image.images
 
@@ -1927,11 +2016,17 @@ class _OpsModule:
 
     def __init__(self):
         self._specs = {o["name"]: o for o in _json.loads(_n.SceneData.ops_json())}
+        # Attributes of an op function, like bpy.ops.render.render: {op name: {attribute: value}}.
+        self._attrs = {}
+        # Operator namespaces that are not hcsmith ops, like bpy.ops.object: {name: object}.
+        self._ns = {}
 
     def __dir__(self):
         return sorted(self._specs)
 
     def __getattr__(self, name):
+        if name in self.__dict__.get("_ns", {}):
+            return self._ns[name]
         if name.startswith("_") or name not in self._specs:
             raise AttributeError("hcsmith.ops has no op %r" % name)
         spec = self._specs[name]
@@ -1941,11 +2036,22 @@ class _OpsModule:
 
         run.__name__ = name
         run.__doc__ = spec.get("doc", "")
+        for k, v in self._attrs.get(name, {}).items():
+            setattr(run, k, v)
         return run
 
 
 ops = _OpsModule()
 _sys.modules["hcsmith.ops"] = ops
+
+# Render API (M6 step 0): cameras, lights, worlds, scene render values, render engines.
+from . import _render  # noqa: E402  (lead file)
+from ._render import Camera, Light, World, RenderSettings, register_engine, engines  # noqa: E402,F401
+# Modifier stack (MODSTACK MS-0): Object.modifiers, to_mesh, hcsmith.ops.object.modifier_*.
+from . import _collection  # noqa: E402  (lead file: bpy.data.collections)
+from ._collection import Collection  # noqa: E402,F401
+from . import _modstack  # noqa: E402  (lead file)
+from ._modstack import Modifier, ObjectModifiers  # noqa: E402,F401
 
 
 def spec():
@@ -2015,6 +2121,30 @@ def spec():
             continue
         f = getattr(math.geometry, name)
         out.append("- `%s`: %s" % (name, doc(f)))
+    out.append("")
+    out.append("## Render API (bpy shape)")
+    out.append("")
+    out.append(doc(_render))
+    out.append("")
+    for kind, title in (("camera", "Camera (data.cameras.new(name))"), ("light", "Light (data.lights.new(name, type))"),
+                        ("world", "World (data.worlds.new(name))"), ("render", "scene.render (RenderSettings)"),
+                        ("view_settings", "scene.view_settings"), ("display_settings", "scene.display_settings"),
+                        ("shading", "scene.display.shading")):
+        out.append("- %s: %s" % (title, ", ".join("`%s`=%r" % kv for kv in _render.DEFAULTS[kind].items())))
+    out.append("- `scene.camera`, `scene.world`; `hcsmith.engines()`, `hcsmith.register_engine(name, fn)`; "
+               "`hcsmith.ops.render.render(write_still=False)`.")
+    out.append("")
+    out.append("## Modifier stack (bpy shape)")
+    out.append("")
+    out.append(inspect.cleandoc(_modstack.__doc__ or ""))
+    out.append("")
+    section("hcsmith (modifiers)", [("ObjectModifiers", _modstack.ObjectModifiers), ("Modifier", _modstack.Modifier)])
+    for t in sorted(_modstack._TYPES):
+        ported = "ported" if _modstack.TYPES_EVAL[t].__name__ != "f" else "not ported yet (lane %s)" % _modstack._LANE.get(t, "?")
+        props = ", ".join("`%s`" % k for k in sorted(_modstack._TYPES[t]["props"]))
+        out.append("- %s (%s): %s" % (t, ported, props))
+    out.append("- `hcsmith.ops.object`: `modifier_add(type)`, `modifier_remove(modifier)`, `modifier_apply(modifier)`, "
+               "`modifier_move_to_index(modifier, index)`; hcsmith: `object=` selects the object.")
     out.append("")
     out.append("## hcsmith.ops")
     out.append("")

@@ -82,7 +82,12 @@ def _save_fbx(scene, path, objects=None, **options):
     tmp = _tempfile.mkdtemp(prefix="hcsmith_fbx_")
     try:
         glb = _os.path.join(tmp, "scene.glb")
-        scene.save(glb, objects=objects)
+        from . import _modstack
+        if opt.get("use_mesh_modifiers", True):
+            with _modstack.applied(scene, objects, keep_armature=True):
+                scene.save(glb, objects=objects)
+        else:
+            scene.save(glb, objects=objects)
         return _n.fbx_export(glb, str(path), _json.dumps(opt))
     finally:
         _shutil.rmtree(tmp, ignore_errors=True)

@@ -110,6 +110,7 @@ pub fn register(reg: &mut Registry) {
         run: Arc::new(run_op),
     });
     crate::drape::register(reg);
+    crate::mesh_op::register(reg);
 }
 
 struct Collect {

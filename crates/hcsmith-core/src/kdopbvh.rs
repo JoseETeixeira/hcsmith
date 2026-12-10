@@ -385,6 +385,64 @@ impl KdopBvh {
         nearest.index
     }
 
+    /// `BLI_bvhtree_find_nearest` without a leaf callback (`BVHTreeFromMesh::nearest_callback` is null,
+    /// as for `Mesh::bvh_verts`): a leaf sets the nearest to the point of its bounding box (inflated by
+    /// the tree epsilon) that is nearest to `co`, and its squared distance.
+    pub fn find_nearest_bv(&self, co: [f32; 3], nearest: &mut Nearest) -> i32 {
+        if self.leaf_num == 0 || self.branch_num == 0 {
+            return nearest.index;
+        }
+        let root = self.nodes[self.leaf_num];
+        let mut proj = [0.0f32; 13];
+        for a in self.start_axis..self.stop_axis {
+            proj[a] = dot(&co, &KDOP_AXES[a]);
+        }
+        if self.nearest_point_sq(&proj, root) >= nearest.dist_sq {
+            return nearest.index;
+        }
+        self.dfs_nearest_bv(&proj, root, nearest);
+        nearest.index
+    }
+
+    fn dfs_nearest_bv(&self, proj: &[f32; 13], node: usize, nearest: &mut Nearest) {
+        let n = &self.arr[node];
+        if n.node_num == 0 {
+            // calc_nearest_point_squared(proj, node, nearest.co)
+            let bv = &n.bv;
+            let mut c = [0.0f32; 3];
+            for i in 0..3 {
+                let mut val = proj[i];
+                if bv[2 * i] > val {
+                    val = bv[2 * i];
+                }
+                if bv[2 * i + 1] < val {
+                    val = bv[2 * i + 1];
+                }
+                c[i] = val;
+            }
+            nearest.index = n.index;
+            nearest.dist_sq = len_squared_v3v3(&[proj[0], proj[1], proj[2]], &c);
+            nearest.co = c;
+            return;
+        }
+        let first = &self.arr[n.children[0]];
+        if proj[n.main_axis] <= first.bv[n.main_axis * 2 + 1] {
+            for i in 0..n.node_num {
+                if self.nearest_point_sq(proj, n.children[i]) >= nearest.dist_sq {
+                    continue;
+                }
+                self.dfs_nearest_bv(proj, n.children[i], nearest);
+            }
+        } else {
+            for i in (0..n.node_num).rev() {
+                if self.nearest_point_sq(proj, n.children[i]) >= nearest.dist_sq {
+                    continue;
+                }
+                self.dfs_nearest_bv(proj, n.children[i], nearest);
+            }
+        }
+    }
+
     fn dfs_nearest<F: FnMut(i32, &[f32; 3], &mut Nearest)>(&self, proj: &[f32; 13], co: &[f32; 3], node: usize, nearest: &mut Nearest, cb: &mut F) {
         let n = &self.arr[node];
         if n.node_num == 0 {

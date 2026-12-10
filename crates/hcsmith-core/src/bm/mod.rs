@@ -81,6 +81,7 @@ pub fn table() -> Vec<BmOp> {
     let mut t = Vec::new();
     ops_a::register(&mut t);
     ops_b::register(&mut t);
+    crate::modstack::register(&mut t);
     t
 }
 

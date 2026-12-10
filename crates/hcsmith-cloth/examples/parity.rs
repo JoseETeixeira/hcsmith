@@ -68,6 +68,10 @@ fn main() {
         positions: v3s(&case["positions"]),
         rest: case.get("rest").map(v3s),
         tris: u3s(&topo["tris"]),
+        // Quad and n-gon cases: the case faces (Blender keeps them as the mesh faces).
+        faces: case["tris"].as_array().filter(|a| a.iter().any(|f| f.as_array().map(|x| x.len()) != Some(3))).map(|a| {
+            a.iter().map(|f| f.as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u32).collect()).collect()
+        }),
         edges: Some(u2s(&topo["edges"])),
         loose_edges: vec![],
         pin_weight: case.get("pin_weight").and_then(|v| v.as_array()).map(|a| a.iter().map(|x| x.as_f64().unwrap() as f32).collect()).unwrap_or_default(),

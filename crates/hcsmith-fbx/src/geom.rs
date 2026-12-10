@@ -322,6 +322,7 @@ pub fn read_geom(obj: &Elem, s: &GeomSettings, warnings: &mut Vec<String>) -> To
             m.set_custom_normals(&c, false);
         }
     }
+    m.mark_builtin_present_from_values();
     m
 }
 
