@@ -102,7 +102,8 @@ pub const DOC_GROUP: &[(&str, &str)] = &[("uv_pack", "uv"), ("uv_layout", "uv"),
 
 /// Groups of the core registry that are not in `hcsmith spec core`: the doc prints them after all other
 /// groups, and front ends treat them like plugin groups (`hcsmith spec rig`). This keeps the core doc short.
-pub const EXTENDED_GROUPS: &[&str] = &["rig", "uv", "surface", "parts", "workbench", "render_ext"];
+/// `motion` is the plugin group of the `motion` feature (crate hcsmith-motion): it is not in the default doc either.
+pub const EXTENDED_GROUPS: &[&str] = &["rig", "uv", "surface", "parts", "workbench", "render_ext", "render_pbr", "motion"];
 
 /// The doc group of an op: `DOC_GROUP`, else its registry group.
 pub fn doc_group(o: &crate::ops::OpSpec) -> &'static str {

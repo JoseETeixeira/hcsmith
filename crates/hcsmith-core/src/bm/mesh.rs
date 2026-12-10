@@ -406,8 +406,8 @@ pub struct MeshMeta {
     pub extras: Option<Value>,
     /// Generic attributes in `TopoMesh.attrs` order: (name, domain).
     pub attr_order: Vec<(String, AttrDomain)>,
-    /// Color layers in `TopoMesh.color_layers` order: (name, domain).
-    pub color_order: Vec<(String, Domain)>,
+    /// Color layers in `TopoMesh.color_layers` order: (name, domain, `ColorLayer.byte`).
+    pub color_order: Vec<(String, Domain, bool)>,
     /// `TopoMesh.uv_active` and `uv_default` (Blender keeps them in the `Mesh`).
     pub uv_active: Option<String>,
     pub uv_default: Option<String>,
@@ -1678,7 +1678,7 @@ impl BMesh {
                 vertex_groups: m.vertex_groups.clone(),
                 extras: m.extras.clone(),
                 attr_order: m.attrs.iter().map(|a| (a.name.clone(), a.domain)).collect(),
-                color_order: m.color_layers.iter().map(|c| (c.name.clone(), c.domain)).collect(),
+                color_order: m.color_layers.iter().map(|c| (c.name.clone(), c.domain, c.byte)).collect(),
                 uv_active: m.uv_active.clone(),
                 uv_default: m.uv_default.clone(),
             };
@@ -1784,7 +1784,7 @@ impl BMesh {
             }
             for c in &m.color_layers {
                 if !self.meta.color_order.iter().any(|x| x.0 == c.name && x.1 == c.domain) {
-                    self.meta.color_order.push((c.name.clone(), c.domain));
+                    self.meta.color_order.push((c.name.clone(), c.domain, c.byte));
                 }
             }
         }
@@ -1920,13 +1920,13 @@ impl BMesh {
             }
         }
         // Color layers in mesh order.
-        for (name, dom) in &self.meta.color_order {
+        for (name, dom, byte) in &self.meta.color_order {
             let (cd, slots) = match dom {
                 Domain::Point => (&self.vdata, &vs),
                 Domain::Corner => (&self.ldata, &ls),
             };
             if let Some(li) = cd.find(&Role::Color(name.clone())) {
-                m.color_layers.push(ColorLayer { name: name.clone(), domain: *dom, data: f4(gather(cd, li, slots)) });
+                m.color_layers.push(ColorLayer { name: name.clone(), domain: *dom, data: f4(gather(cd, li, slots)), byte: *byte });
             }
         }
         if let Some(li) = self.ldata.find(&Role::CustomNormal) {

@@ -23,6 +23,7 @@ hcsmith-core.workspace = true
 hcsmith-image = { path = "../hcsmith-image" }
 hcsmith-fbx = { path = "../hcsmith-fbx" }
 hcsmith-formats = { path = "../hcsmith-formats" }
+hcsmith-render = { path = "../hcsmith-render" }
 hcsmith-cloth = { path = "../hcsmith-cloth", optional = true }
 hcsmith-bake = { path = "../hcsmith-bake", optional = true }
 hcsmith-sculpt = { path = "../hcsmith-sculpt", optional = true }

@@ -829,7 +829,7 @@ fn create_mesh(g: &mut Geometry, gv: &GlobalVertices, opt: &ObjImportOptions) ->
             let c = gv.vertex_colors[v as usize];
             data[l as usize] = [c[0], c[1], c[2], 1.0];
         }
-        m.color_layers.push(ColorLayer { name: "Color".to_string(), domain: Domain::Point, data });
+        m.color_layers.push(ColorLayer { name: "Color".to_string(), domain: Domain::Point, data, byte: false });
     }
     if opt.validate_meshes || g.has_invalid_faces {
         mesh_validate(&mut m, false);

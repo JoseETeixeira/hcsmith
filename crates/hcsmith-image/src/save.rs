@@ -9,6 +9,7 @@
 //!   integer is `round(v * max)` clamped (OIIO convert_type).
 //! - JPEG through libjpeg (format_jpeg.cc): RGB, or gray (BW takes the R channel).
 
+use hcsmith_core::render::engines;
 use crate::codec::{self, Samples};
 use crate::color::{self, Space};
 use crate::imbuf::{ColorMode, FileType, ImBuf};
@@ -26,6 +27,16 @@ pub struct SaveOptions {
     pub quality: u8,
     /// The colour space of the file (`linear_colorspace_settings`).
     pub space: Space,
+    /// `save_as_render` (`Image.save_render`): the display transform of the scene (`view`, display sRGB) goes on a
+    /// float buffer, and an 8-bit file gets straight bytes (see `imbuf_for_write`).
+    pub render: bool,
+    /// `save_as_render`: `scene.view_settings` (JSON, the Blender names). None or the plain Standard view: the
+    /// sRGB display transform of this crate. Other views use `hcsmith_core::render::engines::display_processor`.
+    pub view: Option<serde_json::Value>,
+    /// The LUT folder override of the display processor (`ocio_dir`).
+    pub ocio_dir: Option<String>,
+    /// `save_as_render`: `ibuf->dither` (a render result: `scene.render.dither_intensity`; another image: 0).
+    pub dither: f32,
 }
 
 impl SaveOptions {
@@ -50,7 +61,7 @@ impl SaveOptions {
             ColorMode::BwA => ColorMode::Rgba,
             m => m,
         };
-        SaveOptions { ftype: ib.ftype, depth, color_mode, quality: if ib.quality == 0 { 90 } else { ib.quality }, space }
+        SaveOptions { ftype: ib.ftype, depth, color_mode, quality: if ib.quality == 0 { 90 } else { ib.quality }, space, render: false, view: None, ocio_dir: None, dither: 0.0 }
     }
 }
 
@@ -65,6 +76,65 @@ fn f_to_u8(v: f32) -> u8 {
 fn f_to_u16(v: f32) -> u16 {
     let s = (v * 65535.0f32).round();
     s.clamp(0.0, 65535.0) as u16
+}
+
+/// `unit_float_to_uchar_clamp` (BLI_math_base.h, float arithmetic).
+#[inline]
+fn unit_float_to_uchar_clamp(v: f32) -> u8 {
+    if v <= 0.0 {
+        0
+    } else if v > 1.0f32 - 0.5f32 / 255.0f32 {
+        255
+    } else {
+        (255.0f32 * v + 0.5f32) as u8
+    }
+}
+
+/// `premul_float_to_straight_uchar` (BLI_math_color_inline.cc): premultiplied float RGBA to straight bytes.
+#[inline]
+fn premul_float_to_straight_uchar(c: [f32; 4]) -> [u8; 4] {
+    if c[3] == 0.0 || c[3] == 1.0 {
+        return c.map(unit_float_to_uchar_clamp);
+    }
+    let inv = 1.0f32 / c[3];
+    [unit_float_to_uchar_clamp(c[0] * inv), unit_float_to_uchar_clamp(c[1] * inv), unit_float_to_uchar_clamp(c[2] * inv), unit_float_to_uchar_clamp(c[3])]
+}
+
+/// The display processor on a float buffer with predivide (OCIO `apply_predivide`: divide by an alpha that is not
+/// 0 or 1, convert, multiply). One or two channels: the grey value goes through the processor as RGB.
+fn apply_display(f: &mut [f32], ch: usize, p: &engines::DisplayProcessor) {
+    // A one-entry cache (large areas of one value); the key is the bit pattern, so the values do not change.
+    let mut last: Option<([u32; 3], [f32; 3])> = None;
+    let mut p = |c: [f32; 3]| -> [f32; 3] {
+        let k = c.map(f32::to_bits);
+        match last {
+            Some((lk, v)) if lk == k => v,
+            _ => {
+                let v = p(c);
+                last = Some((k, v));
+                v
+            }
+        }
+    };
+    for px in f.chunks_exact_mut(ch) {
+        match ch {
+            1 | 2 => px[0] = p([px[0]; 3])[0],
+            3 => {
+                let o = p([px[0], px[1], px[2]]);
+                px[..3].copy_from_slice(&o);
+            }
+            _ => {
+                let a = px[3];
+                let o = if a == 0.0 || a == 1.0 {
+                    p([px[0], px[1], px[2]])
+                } else {
+                    let inv = 1.0f32 / a;
+                    p([px[0] * inv, px[1] * inv, px[2] * inv]).map(|v| v * a)
+                };
+                px[..3].copy_from_slice(&o);
+            }
+        }
+    }
 }
 
 /// The buffer that the format writer gets (after `IMB_colormanagement_imbuf_for_write`).
@@ -115,6 +185,49 @@ fn imbuf_for_write(ib: &ImBuf, o: &SaveOptions) -> Result<WriteBuf, String> {
                 p[3] = 255;
             }
         }
+    }
+    // save_as_render with a float buffer (`Image.save_render`, view transform "Standard", display sRGB):
+    // `colormanagement_imbuf_make_display_space` = the display processor with predivide (divide by alpha when it
+    // is not 0 or 1, convert, multiply), then for an 8-bit file `IMB_buffer_byte_from_float` with predivide
+    // (`premul_float_to_straight_uchar`). A data buffer gets no colour conversion. Measured against Blender 5.2:
+    // 8-bit RGBA, RGB and BW of a float image are equal for each pixel. `o.dither` adds the Blender dither noise.
+    if o.render && wb.float.is_some() {
+        let ch = wb.channels;
+        let data = ib.colorspace.is_data();
+        let f = wb.float.as_mut().unwrap();
+        if !data {
+            match o.view.as_ref().filter(|v| !engines::is_plain_standard(v)) {
+                None => color::transform_float(f, ch, Space::Linear, Space::Srgb, true),
+                Some(v) => {
+                    let p = engines::display_processor(v, o.ocio_dir.as_deref()).map_err(|e| e.to_string())?;
+                    apply_display(f, ch, &p);
+                }
+            }
+        }
+        wb.float_managed = true;
+        if byte_output {
+            let mut b = Vec::with_capacity(wb.x * wb.y * 4);
+            for (i, p) in f.chunks_exact(ch).enumerate() {
+                let px = match ch {
+                    1 => [p[0], p[0], p[0], 1.0],
+                    2 => [p[0], p[0], p[0], p[1]],
+                    3 => [p[0], p[1], p[2], 1.0],
+                    _ => [p[0], p[1], p[2], p[3]],
+                };
+                if o.dither != 0.0 && ch == 4 {
+                    // `IMB_buffer_byte_from_float` with dither and predivide: premul_to_straight_v4_v4, then
+                    // `float_to_byte_dither_v4` (rows bottom-up as in Blender; the alpha gets no dither).
+                    let s = if px[3] == 0.0 || px[3] == 1.0 { px } else { let inv = 1.0f32 / px[3]; [px[0] * inv, px[1] * inv, px[2] * inv, px[3]] };
+                    let d = engines::dither_random_value((i % wb.x) as i32, (i / wb.x) as i32) * 0.0033f32 * o.dither;
+                    b.extend_from_slice(&[unit_float_to_uchar_clamp(d + s[0]), unit_float_to_uchar_clamp(d + s[1]), unit_float_to_uchar_clamp(d + s[2]), unit_float_to_uchar_clamp(s[3])]);
+                    continue;
+                }
+                b.extend_from_slice(&premul_float_to_straight_uchar(px));
+            }
+            wb.byte = Some(b);
+            wb.float = None;
+        }
+        return Ok(wb);
     }
     // Colour space conversion (non-render save).
     let from = if byte_output && wb.byte.is_some() {

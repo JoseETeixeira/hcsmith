@@ -23,9 +23,19 @@ jobs:
         env:
           PYO3_PYTHON: ${{ steps.py.outputs.python-path }}
         run: cargo build --release --workspace --locked
+      - name: Build (feature motion, the release build)
+        # The release binary has the MotionBricks ops (crate hcsmith-motion). ONNX Runtime and the model files load at
+        # run time, so the build and the tests do not need them.
+        env:
+          PYO3_PYTHON: ${{ steps.py.outputs.python-path }}
+        run: cargo build --release --workspace --locked --features hcsmith-cli/motion
       - name: Check (core ops only)
         run: cargo check -p hcsmith-cli --no-default-features --locked
       - name: Test (private-data tests skip)
         env:
           PYO3_PYTHON: ${{ steps.py.outputs.python-path }}
         run: cargo test --release --workspace --locked
+      - name: Test (feature motion)
+        env:
+          PYO3_PYTHON: ${{ steps.py.outputs.python-path }}
+        run: cargo test --release --workspace --locked --features hcsmith-cli/motion

@@ -24,8 +24,10 @@ fn spec_states_units_axes_and_all_ops() {
         assert!(s.contains(must), "spec lacks {must}");
     }
     // The extended groups are not in the default doc; its top names each of them with its ops.
+    // `motion` (feature `motion`, not a default) is an extended group too.
+    let ext: Vec<&str> = ["rig", "uv", "surface", "parts", "workbench", "render_ext", "render_pbr"].into_iter().chain(cfg!(feature = "motion").then_some("motion")).collect();
     let top: String = s.lines().take(4).collect::<Vec<_>>().join("\n");
-    for g in ["rig", "uv", "surface", "parts", "workbench", "render_ext"] {
+    for &g in &ext {
         assert!(!s.contains(&format!("\n### {g}\n")), "default doc has the group {g}");
         assert!(top.contains(&format!("`{g}` (")), "default doc top does not name {g}: {top}");
     }
@@ -53,7 +55,7 @@ fn spec_states_units_axes_and_all_ops() {
     let core = ["\n### bake", "\n### cloth", "\n### sculpt", "\n## Examples"].iter().fold(s.as_str(), |c, k| c.split(k).next().unwrap());
     assert!(core.len() <= 27_000, "core spec is {} bytes", core.len());
     let mut sizes = format!("core {} B, default {} B", core.len(), s.len());
-    for g in ["rig", "uv", "surface", "parts", "workbench", "render_ext"] {
+    for &g in &ext {
         let n = section(g);
         sizes.push_str(&format!(", {g} {n} B"));
         assert!(n > 0 && n <= 12_000, "extended group {g} is {n} bytes");
@@ -159,7 +161,8 @@ fn spec_names_no_task_folder_path() {
 fn guide_examples_use_real_ops_and_params() {
     let (_, s, _) = spec_of(&["all"]);
     let mut n = 0;
-    for g in ["cloth", "bake", "sculpt"] {
+    let groups: &[&str] = if cfg!(feature = "motion") { &["cloth", "bake", "sculpt", "motion"] } else { &["cloth", "bake", "sculpt"] };
+    for &g in groups {
         let notes = s.split(&format!("Notes ({g})")).nth(1).unwrap();
         for block in notes.split("```json").skip(1).take(1) {
             let js = block.split("```").next().unwrap();
@@ -567,4 +570,70 @@ fn sculpt_welds_seam_copies_like_inspect() {
     assert_eq!(stroke["self_intersections_after"], after["self_intersect_pairs"], "{stroke}");
     assert_eq!(after["self_intersect_pairs"], before["self_intersect_pairs"], "{after}");
     assert!(!stroke["self_check"]["failed"].to_string().contains("self_intersections"), "{stroke}");
+}
+
+/// LUT licence decision A: the default build (no feature flag) has the AgX and Filmic LUTs. AgX with no
+/// `ocio_dir` and no HCSMITH_OCIO_DIR uses the embedded copy, and it gives the same PNG as the LUT files of a
+/// Blender 5.2 install given as the `ocio_dir` override (the folder in the test environment variable
+/// HCSMITH_TEST_OCIO_DIR; without it, that part skips).
+#[test]
+fn render_pbr_default_build_agx_uses_the_embedded_luts() {
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("render_pbr_luts");
+    std::fs::create_dir_all(&dir).unwrap();
+    let render = |out: &str, ocio: Option<&str>| {
+        let mut r = serde_json::json!({"op": "render_pbr", "out": dir.join(out), "size_px": 48, "samples": 2,
+                                       "light_preset": "three_point", "look": "Punchy"});
+        if let Some(o) = ocio {
+            r["ocio_dir"] = o.into();
+        }
+        let ops = serde_json::json!([
+            {"op": "material", "name": "red", "base_color": [0.9, 0.2, 0.1], "roughness": 0.4},
+            {"op": "sphere", "name": "ball", "radius_m": 0.5, "center_m": [0, 0, 0.5], "material": "red"}, r]);
+        let res = bin().args(["run", "-e", &ops.to_string()]).env_remove("HCSMITH_OCIO_DIR").output().unwrap();
+        let text = String::from_utf8(res.stdout).unwrap();
+        assert!(res.status.success(), "{text}");
+        let last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+        (last["result"]["lut_source"].as_str().unwrap().to_string(), std::fs::read(dir.join(out)).unwrap())
+    };
+    let (src, embedded) = render("embedded.png", None);
+    assert_eq!(src, "embedded");
+    match std::env::var("HCSMITH_TEST_OCIO_DIR").ok().filter(|d| std::path::Path::new(d).is_dir()) {
+        Some(cm) => {
+            let (src, install) = render("install.png", Some(&cm));
+            assert_eq!(src, cm);
+            assert!(embedded == install, "AgX with the embedded LUTs differs from the Blender install LUTs");
+        }
+        None => eprintln!("skip the install comparison: HCSMITH_TEST_OCIO_DIR names no colormanagement folder"),
+    }
+}
+
+/// render_frames writes the frames with the scene view transform (default AgX, as Blender) and the dither of
+/// `dither_intensity` (default 1). Standard with dither 0 gives other colour bytes but the same alpha.
+#[test]
+fn render_frames_uses_the_view_transform() {
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("render_frames_view");
+    let _ = std::fs::remove_dir_all(&dir);
+    let glb = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/render/frames/skin_anim.glb");
+    let frame = |name: &str, extra: serde_json::Value| {
+        let mut op = serde_json::json!({"op": "render_frames", "out": dir.join(name).join("f_####"), "frame_start": 4, "frame_end": 4,
+            "size_px": [48, 48], "film_transparent": true, "engine": "HCSMITH_SOLID",
+            "camera": {"type": "PERSP", "lens": 50.0, "location": [0.0, -6.0, 1.0], "rotation_euler_deg": [90.0, 0.0, 0.0]}});
+        for (k, v) in extra.as_object().unwrap() {
+            op[k] = v.clone();
+        }
+        let ops = serde_json::json!([{"op": "load", "path": glb}, op]);
+        let res = bin().args(["run", "-e", &ops.to_string()]).env_remove("HCSMITH_OCIO_DIR").output().unwrap();
+        let text = String::from_utf8(res.stdout).unwrap();
+        assert!(res.status.success(), "{text}");
+        let last: serde_json::Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+        (last["result"].clone(), std::fs::read(dir.join(name).join("f_0004.png")).unwrap())
+    };
+    let (r, agx) = frame("agx", serde_json::json!({}));
+    assert_eq!(r["view_transform"], "AgX", "{r}");
+    assert_eq!(r["dither_intensity"], 1.0, "{r}");
+    let (r, std) = frame("std", serde_json::json!({"view_settings": {"view_transform": "Standard"}, "dither_intensity": 0}));
+    assert_eq!(r["view_transform"], "Standard", "{r}");
+    assert_ne!(agx, std);
+    let (_, std2) = frame("std2", serde_json::json!({"view_settings": {"view_transform": "Standard"}, "dither_intensity": 0}));
+    assert_eq!(std, std2, "the same values must give the same bytes");
 }

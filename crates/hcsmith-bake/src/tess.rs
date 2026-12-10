@@ -179,6 +179,117 @@ impl BakeMesh {
         Ok(out)
     }
 
+    /// The low object as the Blender bake sees it after a glTF import with `merge_vertices` (no NORMAL:
+    /// vertices join by position, -0.0 = 0.0) and `shade_smooth_by_angle(angle)`: all faces smooth, sharp
+    /// edges from `mesh_edges_sharp_tag` (mesh_normals.cc), then `ED_mesh_split_faces` (object_bake_api.cc
+    /// splits the mesh at sharp edges) and `Mesh::vert_normals` of the split mesh, which the cage rays use
+    /// (`calc_point_from_barycentric_extrusion`). Returns the number of sharp edges.
+    pub fn smooth_by_angle(&mut self, angle_rad: f32) -> usize {
+        use std::collections::HashMap;
+        let mut ids: HashMap<[u32; 3], u32> = HashMap::new();
+        let canon: Vec<u32> = self.pos.iter().enumerate().map(|(i, q)| *ids.entry((*q + Vec3::ZERO).to_array().map(f32::to_bits)).or_insert(i as u32)).collect();
+        let tris: Vec<[u32; 3]> = self.tris.iter().map(|t| t.map(|v| canon[v as usize])).collect();
+        // Edges in corner order (mesh_calc_edges order does not matter here).
+        let mut edge_of: HashMap<(u32, u32), usize> = HashMap::new();
+        let mut corner_edge = vec![0usize; tris.len() * 3];
+        for (t, tri) in tris.iter().enumerate() {
+            for k in 0..3 {
+                let (a, b) = (tri[k], tri[(k + 1) % 3]);
+                let key = (a.min(b), a.max(b));
+                let n = edge_of.len();
+                corner_edge[t * 3 + k] = *edge_of.entry(key).or_insert(n);
+            }
+        }
+        let ne = edge_of.len();
+        // mesh_edges_sharp_tag (all faces smooth, no sharp edges before).
+        const UNSET: i64 = -1;
+        const INVALID: i64 = -2;
+        let cos_a = angle_rad.cos();
+        let mut e2l = vec![[0i64, 0i64]; ne];
+        let mut sharp = vec![false; ne];
+        if angle_rad < std::f32::consts::PI {
+            for t in 0..tris.len() {
+                for k in 0..3 {
+                    let c = (t * 3 + k) as i64;
+                    let v = tris[t][k];
+                    let e = corner_edge[t * 3 + k];
+                    let p = &mut e2l[e];
+                    if (p[0] | p[1]) == 0 {
+                        p[0] = c;
+                        p[1] = UNSET;
+                    } else if p[1] == UNSET {
+                        let other = (p[0] / 3) as usize;
+                        let is_angle_sharp = self.face_n[other].dot(self.face_n[t]) < cos_a;
+                        let other_v = tris[other][(p[0] % 3) as usize];
+                        if v == other_v || is_angle_sharp {
+                            p[1] = INVALID;
+                            if is_angle_sharp {
+                                sharp[e] = true;
+                            }
+                        } else {
+                            p[1] = c;
+                        }
+                    } else if p[1] != INVALID {
+                        p[1] = INVALID;
+                        sharp[e] = false;
+                    }
+                }
+            }
+        }
+        // ED_mesh_split_faces: faces around a vertex stay together through edges that are not sharp.
+        let mut parent: Vec<usize> = (0..tris.len() * 3).collect();
+        fn find(p: &mut [usize], mut x: usize) -> usize {
+            while p[x] != x {
+                p[x] = p[p[x]];
+                x = p[x];
+            }
+            x
+        }
+        // corners of each (edge, vertex): join the corners at the same vertex across a smooth edge.
+        let mut at: HashMap<(usize, u32), usize> = HashMap::new();
+        for t in 0..tris.len() {
+            for k in 0..3 {
+                // The edge (k, k+1) touches the corners k and k+1 of this face.
+                let e = corner_edge[t * 3 + k];
+                if sharp[e] {
+                    continue;
+                }
+                for (corner, v) in [(t * 3 + k, tris[t][k]), (t * 3 + (k + 1) % 3, tris[t][(k + 1) % 3])] {
+                    match at.get(&(e, v)) {
+                        Some(&o) => {
+                            let (a, b) = (find(&mut parent, o), find(&mut parent, corner));
+                            if a != b {
+                                parent[b] = a;
+                            }
+                        }
+                        None => {
+                            at.insert((e, v), corner);
+                        }
+                    }
+                }
+            }
+        }
+        // Vertex normals of the split mesh (normals_calc_verts, safe_acos_approx).
+        let mut acc: HashMap<usize, Vec3> = HashMap::new();
+        for t in 0..tris.len() {
+            for k in 0..3 {
+                let cur = self.pos[self.tris[t][k] as usize];
+                let d1 = normalize_or_zero(self.pos[self.tris[t][(k + 2) % 3] as usize] - cur);
+                let d2 = normalize_or_zero(self.pos[self.tris[t][(k + 1) % 3] as usize] - cur);
+                let r = find(&mut parent, t * 3 + k);
+                *acc.entry(r).or_insert(Vec3::ZERO) += self.face_n[t] * custom_normals::safe_acos_approx(d1.dot(d2));
+            }
+        }
+        for t in 0..tris.len() {
+            for k in 0..3 {
+                let r = find(&mut parent, t * 3 + k);
+                self.vert_n[self.tris[t][k] as usize] = normalize_or_zero(acc[&r]);
+            }
+        }
+        self.smooth = vec![true; self.tris.len()];
+        sharp.iter().filter(|&&x| x).count()
+    }
+
     pub fn tri_count(&self) -> usize {
         self.tris.len()
     }
@@ -258,6 +369,12 @@ pub fn vert_normals(pos: &[Vec3], tris: &[[u32; 3]], face_n: &[Vec3]) -> Vec<Vec
         }
     }
     acc.iter().zip(pos).map(|(n, p)| n.try_normalize().unwrap_or_else(|| p.try_normalize().unwrap_or(Vec3::Z))).collect()
+}
+
+/// BLI `math::normalize` (zero length gives zero).
+fn normalize_or_zero(v: Vec3) -> Vec3 {
+    let l = v.length();
+    if l > 0.0 { v / l } else { Vec3::ZERO }
 }
 
 fn saacos(f: f32) -> f32 {

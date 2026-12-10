@@ -2017,7 +2017,7 @@ pub fn subdivide(m: &TopoMesh, s: &Settings) -> Result<TopoMesh, String> {
     for cl in &m.color_layers {
         if cl.domain == Domain::Point {
             let d = point_layer(&|v| cl.data[v].to_vec());
-            out.color_layers.push(ColorLayer { name: cl.name.clone(), domain: Domain::Point, data: d.iter().map(|x| [x[0], x[1], x[2], x[3]]).collect() });
+            out.color_layers.push(ColorLayer { name: cl.name.clone(), domain: Domain::Point, data: d.iter().map(|x| [x[0], x[1], x[2], x[3]]).collect(), byte: cl.byte });
         }
     }
     // corner-domain data: corner colors (bilinear from the coarse face corners)
@@ -2054,7 +2054,7 @@ pub fn subdivide(m: &TopoMesh, s: &Settings) -> Result<TopoMesh, String> {
     for cl in &m.color_layers {
         if cl.domain == Domain::Corner {
             let d = corner_layer(&|c| cl.data[c].to_vec());
-            out.color_layers.push(ColorLayer { name: cl.name.clone(), domain: Domain::Corner, data: d.iter().map(|x| [x[0], x[1], x[2], x[3]]).collect() });
+            out.color_layers.push(ColorLayer { name: cl.name.clone(), domain: Domain::Corner, data: d.iter().map(|x| [x[0], x[1], x[2], x[3]]).collect(), byte: cl.byte });
         }
     }
     // generic attributes

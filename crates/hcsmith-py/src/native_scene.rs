@@ -57,7 +57,34 @@ pub struct SceneData {
     mesh_uids: Vec<u64>,
     slots: HashMap<u64, SlotRef>,
     next_uid: u64,
+    /// Node uid -> the node TRS keys at the load (`load_trs_of`). The mesh data of a glTF mesh is made at its
+    /// first use (`mesh_slot`); Blender makes it at the import. A skinned mesh goes to the bind pose with the
+    /// joint node TRS (`skin_joint_matrices`), so the import uses these values and not a later pose
+    /// (`frame_set`, a pose write). See `with_load_trs`.
+    load_trs: HashMap<u64, Value>,
+    /// Mesh uids with colour layers whose glTF primitives a flush wrote: true = with all colour
+    /// layers (`MEM_EXPORT`), false = with the options of a `save` (no colour layers). The other
+    /// form writes them again (`flush`).
+    doc_colors: HashMap<u64, bool>,
 }
+
+/// The glTF node keys of the node transform.
+const TRS_KEYS: [&str; 4] = ["translation", "rotation", "scale", "matrix"];
+
+/// The transform keys of a glTF node (a JSON object with only the keys that the node has).
+fn load_trs_of(node: &Value) -> Value {
+    let mut o = serde_json::Map::new();
+    for k in TRS_KEYS {
+        if let Some(v) = node.get(k) {
+            o.insert(k.to_string(), v.clone());
+        }
+    }
+    Value::Object(o)
+}
+
+/// The export options of the in-memory glTF document (`run_op`, `remove_objects`, `flush_meshes`):
+/// all colour layers stay, so an op and a later mesh import see them.
+const MEM_EXPORT: ExportOptions = ExportOptions { normals: true, texcoords: true, colors: true, morph: true, morph_normal: true, all_colors: true };
 
 fn f32s(v: Option<&Value>, d: &[f32]) -> Vec<f32> {
     match v.and_then(|v| v.as_array()) {
@@ -225,7 +252,7 @@ impl SceneData {
     fn from_scene(scene: Scene, base: &Path) -> SceneData {
         let mut ctx = Ctx::new(base);
         ctx.scene = scene;
-        let mut s = SceneData { ctx, original: None, node_uids: vec![], mesh_uids: vec![], slots: HashMap::new(), next_uid: 1 };
+        let mut s = SceneData { ctx, original: None, node_uids: vec![], mesh_uids: vec![], slots: HashMap::new(), next_uid: 1, load_trs: HashMap::new(), doc_colors: HashMap::new() };
         s.node_uids = (0..s.ctx.scene.nodes().len()).map(|_| s.fresh()).collect();
         s.mesh_uids = (0..s.ctx.scene.meshes().len()).map(|_| s.fresh()).collect();
         s
@@ -282,25 +309,24 @@ impl SceneData {
         o.insert("rotation".into(), json!(r.map(|x| x as f64)));
         o.insert("scale".into(), json!(s.map(|x| x as f64)));
     }
-    /// The cached topology mesh of glTF mesh `mi` (import at first use).
+    /// The cached topology mesh of glTF mesh `mi` (import at first use, with the node TRS of the load).
     fn mesh_slot(&mut self, mi: usize) -> PyResult<SlotRef> {
         let uid = self.mesh_uids[mi];
         if let Some(s) = self.slots.get(&uid) {
             return Ok(s.clone());
         }
-        let (mut m, _rep) = from_gltf(self.scene(), mi).map_err(rt)?;
-        // Shape key settings of the glTF importer (weights as key values; lane M5-A).
-        if let Some(k) = hcsmith_core::shapekeys::import_key_info(self.scene(), mi, &m) {
-            hcsmith_core::shapekeys::set_key_info(&mut m, &k);
-        }
+        let m = self.import_mesh(mi)?;
         let s = Rc::new(RefCell::new(Slot { mesh: m, dirty: false, uid }));
         self.slots.insert(uid, s.clone());
         Ok(s)
     }
     /// Write changed meshes into the glTF document. A skinned mesh also gets its skin attributes,
-    /// and its skin is written again (lane M5-B2, `native_armature::export_meshes`).
+    /// and its skin is written again (lane M5-B2, `native_armature::export_meshes`). A mesh with
+    /// colour layers that the last flush wrote in the other colour form is written again.
     fn flush(&mut self, opt: &ExportOptions) -> PyResult<()> {
-        let dirty: Vec<(usize, SlotRef)> = self.mesh_uids.iter().enumerate().filter_map(|(mi, uid)| self.slots.get(uid).filter(|s| s.borrow().dirty).map(|s| (mi, s.clone()))).collect();
+        let full = opt.colors && opt.all_colors;
+        let again = |uid: &u64| self.doc_colors.get(uid) == Some(&!full);
+        let dirty: Vec<(usize, SlotRef)> = self.mesh_uids.iter().enumerate().filter_map(|(mi, uid)| self.slots.get(uid).filter(|s| s.borrow().dirty || again(uid)).map(|s| (mi, s.clone()))).collect();
         if dirty.is_empty() {
             return Ok(());
         }
@@ -316,6 +342,11 @@ impl SceneData {
             let name = s.mesh.name.clone();
             self.ctx.scene.array_mut("meshes")[*mi]["name"] = json!(name);
             s.dirty = false;
+            if s.mesh.color_layers.is_empty() {
+                self.doc_colors.remove(&s.uid);
+            } else {
+                self.doc_colors.insert(s.uid, full);
+            }
         }
         let mis: Vec<usize> = dirty.iter().map(|d| d.0).collect();
         crate::native_armature::apply_skins(self, &skins, &mis)
@@ -434,6 +465,7 @@ impl SceneData {
         insert_import_root(&mut s);
         let base = path.parent().map(|p| p.to_path_buf()).unwrap_or_default();
         let mut sd = SceneData::from_scene(s, &base);
+        sd.record_load_trs(0);
         if let Ok(bytes) = std::fs::read(&path) {
             sd.original = Some((bytes, sd.scene().doc().clone(), sd.scene().data.accessors.len()));
         }
@@ -463,10 +495,14 @@ impl SceneData {
             for i in 0..self.mesh_uids.len() {
                 self.mesh_uids[i] = self.fresh();
             }
+            self.load_trs.clear();
+            self.record_load_trs(0);
             return Ok(self.node_uids[n0..].to_vec());
         }
         let p = path.to_string_lossy().to_string();
         self.run_op(&json!({"op": "append", "path": p}).to_string())?;
+        // The appended nodes come after the old nodes (op `append`).
+        self.record_load_trs(n0);
         Ok(self.node_uids[n0..].to_vec())
     }
     /// Save the scene. Changed meshes go through the Blender exporter rules (`to_gltf`).
@@ -474,7 +510,7 @@ impl SceneData {
     #[pyo3(signature = (path, normals=true, texcoords=true, colors=false, materials=true, objects=None, morph=true, morph_normal=true))]
     #[allow(clippy::too_many_arguments)]
     fn save(&mut self, path: PathBuf, normals: bool, texcoords: bool, colors: bool, materials: bool, objects: Option<Vec<u64>>, morph: bool, morph_normal: bool) -> PyResult<()> {
-        let opt = ExportOptions { normals, texcoords, colors, morph, morph_normal };
+        let opt = ExportOptions { normals, texcoords, colors, morph, morph_normal, all_colors: false };
         let simple = normals && texcoords && !colors && materials && objects.is_none() && morph && morph_normal;
         if simple {
             self.flush(&opt)?;
@@ -731,7 +767,7 @@ impl SceneData {
     /// Remove objects (their children go to the parent). Meshes with no user go away.
     fn remove_objects(&mut self, uids: Vec<u64>) -> PyResult<()> {
         let idx: Vec<usize> = uids.iter().map(|&u| self.node_index(u)).collect::<PyResult<_>>()?;
-        self.flush(&ExportOptions::default())?;
+        self.flush(&MEM_EXPORT)?;
         self.stamp();
         let r = self.ctx.scene.remove_nodes(&idx).map_err(rt);
         self.ctx.scene.drop_unused_meshes();
@@ -846,7 +882,7 @@ impl SceneData {
     /// Run one hcsmith op (JSON object with "op" and parameters). Returns the result JSON.
     fn run_op(&mut self, op_json: &str) -> PyResult<String> {
         let opv: Value = serde_json::from_str(op_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        self.flush(&ExportOptions::default())?;
+        self.flush(&MEM_EXPORT)?;
         let before: Vec<String> = self.scene().meshes().iter().map(|m| m.get("primitives").map(|p| p.to_string()).unwrap_or_default()).collect();
         self.stamp();
         let r = REGISTRY.with(|reg| hcsmith_core::ops::run_one(reg, &mut self.ctx, 0, &opv, &RunOptions::default()));
@@ -858,13 +894,11 @@ impl SceneData {
             let Some(slot) = self.slots.get(&uid).cloned() else { continue };
             let now = self.scene().meshes()[mi].get("primitives").map(|p| p.to_string()).unwrap_or_default();
             if old.get(&uid) != Some(&now) {
-                let (mut m, _) = from_gltf(self.scene(), mi).map_err(rt)?;
-                if let Some(k) = hcsmith_core::shapekeys::import_key_info(self.scene(), mi, &m) {
-                    hcsmith_core::shapekeys::set_key_info(&mut m, &k);
-                }
+                let m = self.import_mesh(mi)?;
                 let mut s = slot.borrow_mut();
                 s.mesh = m;
                 s.dirty = false;
+                self.doc_colors.remove(&uid);
             }
         }
         let ok = r.get("ok").and_then(|v| v.as_bool()).unwrap_or(true);
@@ -903,9 +937,9 @@ impl SceneData {
     pub fn core_scene_mut(&mut self) -> &mut Scene {
         &mut self.ctx.scene
     }
-    /// Write the changed Python meshes into the glTF document.
+    /// Write the changed Python meshes into the glTF document (with all colour layers, `MEM_EXPORT`).
     pub fn flush_meshes(&mut self) -> PyResult<()> {
-        self.flush(&ExportOptions::default())
+        self.flush(&MEM_EXPORT)
     }
     /// The node index of an object uid.
     /// The Blender (Z-up) TRS of node `i`, with the camera and light axis correction.
@@ -918,6 +952,68 @@ impl SceneData {
     }
     pub fn node_of(&self, uid: u64) -> PyResult<usize> {
         self.node_index(uid)
+    }
+    /// Run `f` on the scene with the node TRS of the load (`load_trs`) in the nodes that have other values now
+    /// (a pose of `frame_set`). Then the current node values come back. Nodes without a load record (made after
+    /// the load) keep their current values. Use it for the glTF mesh import (`from_gltf`): Blender makes the mesh
+    /// data at the import, before a pose can change the joint nodes.
+    pub fn with_load_trs<R>(&mut self, f: impl FnOnce(&Scene) -> R) -> R {
+        let mut swap = self.load_trs_nodes();
+        if swap.is_empty() {
+            return f(&self.ctx.scene);
+        }
+        for (i, n) in swap.iter_mut() {
+            std::mem::swap(&mut self.ctx.scene.array_mut("nodes")[*i], n);
+        }
+        let r = f(&self.ctx.scene);
+        for (i, n) in swap {
+            self.ctx.scene.array_mut("nodes")[i] = n;
+        }
+        r
+    }
+    /// A copy of the scene with the node TRS of the load (see `with_load_trs`), or None when no node has other
+    /// values now. For a caller with a shared reference (`native_armature.rs` `read_arm`: the armature rest).
+    pub fn load_trs_scene(&self) -> Option<Scene> {
+        let swap = self.load_trs_nodes();
+        if swap.is_empty() {
+            return None;
+        }
+        let mut copy = self.ctx.scene.clone();
+        for (i, n) in swap {
+            copy.array_mut("nodes")[i] = n;
+        }
+        Some(copy)
+    }
+    /// The nodes whose TRS keys differ from the load values: (node index, the node with the load TRS keys).
+    fn load_trs_nodes(&self) -> Vec<(usize, Value)> {
+        let mut out: Vec<(usize, Value)> = Vec::new();
+        for (i, uid) in self.node_uids.iter().enumerate() {
+            let Some(rest) = self.load_trs.get(uid) else { continue };
+            let Some(node) = self.ctx.scene.nodes().get(i) else { continue };
+            if load_trs_of(node) == *rest {
+                continue;
+            }
+            let mut n = node.clone();
+            if let (Some(o), Some(r)) = (n.as_object_mut(), rest.as_object()) {
+                for k in TRS_KEYS {
+                    o.remove(k);
+                }
+                for (k, v) in r {
+                    o.insert(k.clone(), v.clone());
+                }
+            }
+            out.push((i, n));
+        }
+        out
+    }
+    /// Forget the load TRS of these nodes (a new rest: `armature_write_edit`, `skin_rebind`). A later mesh import
+    /// uses their current TRS.
+    pub fn forget_load_trs(&mut self, nodes: &[usize]) {
+        for &n in nodes {
+            if let Some(u) = self.node_uids.get(n) {
+                self.load_trs.remove(u);
+            }
+        }
     }
     /// The object uid of a node index.
     pub fn uid_of(&self, node: usize) -> Option<u64> {
@@ -950,6 +1046,24 @@ impl SceneData {
 }
 
 impl SceneData {
+    /// Record the node TRS of the nodes `from..` as their load values (`load_trs`).
+    fn record_load_trs(&mut self, from: usize) {
+        for i in from..self.node_uids.len().min(self.ctx.scene.nodes().len()) {
+            let v = load_trs_of(&self.ctx.scene.nodes()[i]);
+            self.load_trs.insert(self.node_uids[i], v);
+        }
+    }
+    /// Import glTF mesh `mi` (Blender importer rules) with the node TRS of the load, and its shape key
+    /// settings (weights as key values; lane M5-A).
+    fn import_mesh(&mut self, mi: usize) -> PyResult<hcsmith_core::topomesh::TopoMesh> {
+        self.with_load_trs(|scene| {
+            let (mut m, _rep) = from_gltf(scene, mi).map_err(rt)?;
+            if let Some(k) = hcsmith_core::shapekeys::import_key_info(scene, mi, &m) {
+                hcsmith_core::shapekeys::set_key_info(&mut m, &k);
+            }
+            Ok(m)
+        })
+    }
     fn is_unchanged(&self) -> bool {
         match &self.original {
             Some((_, doc, nacc)) => {

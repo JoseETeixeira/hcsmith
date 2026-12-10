@@ -1,0 +1,24 @@
+[package]
+name = "hcsmith-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "hcsmith render: PBR raster engine (EEVEE-like), scene lights, colour management (Blender 5.2 OCIO port)"
+
+[dependencies]
+hcsmith-core.workspace = true
+serde_json.workspace = true
+glam.workspace = true
+flate2 = "1"
+# OpenEXR world images (BSD-3-Clause).
+exr = { version = "1.74", default-features = false }
+
+[dev-dependencies]
+image.workspace = true
+
+[features]
+# The colour management LUTs of the Blender 5.2 config, embedded in the binary (data/*.lut; GPL-2.0-or-later,
+# see THIRD_PARTY.md). On in the default build. The ocio_dir option, then HCSMITH_OCIO_DIR, override the embedded
+# copy. Without this feature, AgX and Filmic need one of the two.
+default = ["embedded-luts"]
+embedded-luts = []

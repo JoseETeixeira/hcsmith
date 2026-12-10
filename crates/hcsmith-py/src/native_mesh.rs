@@ -382,11 +382,31 @@ impl MeshData {
         self.view(|m| m.color_layers.get(layer).map(|c| c.data.iter().flat_map(|x| x.iter().copied()).collect()))
             .ok_or_else(|| PyKeyError::new_err("color layer index out of range"))
     }
-    fn color_new(&self, name: &str, corner: bool) -> usize {
+    /// `color_attributes.new(name, type, domain)`: `byte` is BYTE_COLOR (default: CORNER is
+    /// BYTE_COLOR, POINT is FLOAT_COLOR). The new layer is white, like Blender 5.2.
+    #[pyo3(signature = (name, corner, byte = None))]
+    fn color_new(&self, name: &str, corner: bool, byte: Option<bool>) -> usize {
         self.edit(|m| {
             let n = if corner { m.corners_len() } else { m.verts_len() };
-            m.color_layers.push(ColorLayer { name: name.to_string(), domain: if corner { Domain::Corner } else { Domain::Point }, data: vec![[0.0, 0.0, 0.0, 1.0]; n] });
+            let domain = if corner { Domain::Corner } else { Domain::Point };
+            m.color_layers.push(ColorLayer { name: name.to_string(), domain, data: vec![[1.0; 4]; n], byte: byte.unwrap_or(corner) });
             m.color_layers.len() - 1
+        })
+    }
+    /// Set RNA `color` or `color_srgb` of item `index` of color layer `name` (one item, like
+    /// `data[i].color = v`: the other items do not change).
+    fn color_item_set(&self, name: &str, index: usize, prop: &str, values: Vec<f64>) -> PyResult<()> {
+        self.edit(|m| {
+            let c = m.color_layers.iter_mut().find(|c| c.name == name).ok_or_else(|| PyKeyError::new_err(format!("color attribute '{name}' not found")))?;
+            if index >= c.data.len() || values.len() != 4 {
+                return Err(PyIndexError::new_err(format!("color attribute '{name}': item {index}, {} values", values.len())));
+            }
+            let mut one = ColorLayer { name: String::new(), domain: c.domain, data: vec![c.data[index]], byte: c.byte };
+            if !color_layer_set(&mut one, prop, &values) {
+                return Err(no_prop(&format!("color:{name}"), prop));
+            }
+            c.data[index] = one.data[0];
+            Ok(())
         })
     }
     fn color_remove(&self, layer: usize) -> PyResult<()> {
@@ -582,7 +602,7 @@ impl MeshData {
             }
             for c in &m.color_layers {
                 let corner = c.domain == Domain::Corner;
-                out.push(s(&c.name, if corner { "CORNER" } else { "POINT" }, if corner { "BYTE_COLOR" } else { "FLOAT_COLOR" }));
+                out.push(s(&c.name, if corner { "CORNER" } else { "POINT" }, if c.byte { "BYTE_COLOR" } else { "FLOAT_COLOR" }));
             }
             for a in &m.attrs {
                 out.push(s(&a.name, a.domain.name(), a.data_type.name()));
@@ -766,7 +786,7 @@ impl MeshData {
     }
     // ---- foreach_get / foreach_set with the buffer protocol
     /// `foreach_get` on a collection: `target` is "vertices", "edges", "polygons", "loops",
-    /// "loop_triangles", "uv:NAME", "attr:NAME" or "shape_key:NAME". When `seq` has the buffer
+    /// "loop_triangles", "uv:NAME", "attr:NAME", "color:NAME" or "shape_key:NAME". When `seq` has the buffer
     /// protocol (numpy array, array.array, memoryview), the values go into it directly and the
     /// return value is None. Else the return value is the flat list (the caller assigns it).
     fn foreach_get(&self, py: Python<'_>, target: &str, prop: &str, seq: &Bound<'_, PyAny>) -> PyResult<Option<Py<PyAny>>> {
@@ -908,6 +928,9 @@ fn flat_get(m: &TopoMesh, target: &str, prop: &str) -> PyResult<Flat> {
                 } else {
                     Flat::I32(a.data.iter().map(|&b| b as i32).collect())
                 }
+            } else if let Some(n) = target.strip_prefix("color:") {
+                let c = named(&m.color_layers, n, |c| &c.name, "color attribute")?;
+                Flat::F32(color_layer_get(c, prop).ok_or_else(|| no_prop(target, prop))?)
             } else if let Some(n) = target.strip_prefix("shape_key:") {
                 let k = named(&m.shape_keys, n, |k| &k.name, "shape key")?;
                 match prop {
@@ -919,6 +942,59 @@ fn flat_get(m: &TopoMesh, target: &str, prop: &str) -> PyResult<Flat> {
             }
         }
     })
+}
+
+/// The sRGB bytes of a BYTE_COLOR layer: `linearrgb_to_srgb_uchar4` of the linear values that the
+/// layer keeps (the glTF importer of Blender stores COLOR_n like this).
+fn color_layer_bytes(c: &ColorLayer) -> Vec<u8> {
+    use hcsmith_core::topomesh::{linearrgb_to_srgb_simd, unit_float_to_uchar_clamp};
+    c.data.iter().flat_map(|x| [0, 1, 2, 3].map(|i| unit_float_to_uchar_clamp(if i == 3 { x[3] } else { linearrgb_to_srgb_simd(x[i]) }))).collect()
+}
+
+/// RNA `color` / `color_srgb` of a color layer (rna_attribute.cc): BYTE_COLOR
+/// `srgb_to_linearrgb_uchar4` and `byte / 255`; FLOAT_COLOR the value and `linearrgb_to_srgb_v4`.
+/// None for another property.
+fn color_layer_get(c: &ColorLayer, prop: &str) -> Option<Vec<f32>> {
+    use hcsmith_core::topomesh::{linearrgb_to_srgb_simd, srgb_to_linearrgb};
+    let flat = c.data.iter().flat_map(|x| x.iter().copied());
+    Some(match (c.byte, prop) {
+        (true, "color") => color_layer_bytes(c).iter().enumerate().map(|(i, &b)| if i % 4 == 3 { b as f32 * (1.0 / 255.0) } else { srgb_to_linearrgb(b as f32 * (1.0 / 255.0)) }).collect(),
+        (true, "color_srgb") => color_layer_bytes(c).iter().map(|&b| b as f32 / 255.0).collect(),
+        (false, "color") => flat.collect(),
+        (false, "color_srgb") => flat.enumerate().map(|(i, x)| if i % 4 == 3 { x } else { linearrgb_to_srgb_simd(x) }).collect(),
+        _ => return None,
+    })
+}
+
+/// Set RNA `color` / `color_srgb` of a color layer (the inverse of `color_layer_get`): BYTE_COLOR
+/// `linearrgb_to_srgb_uchar4` and `round_fl_to_uchar_clamp(v * 255)`, then the layer keeps the
+/// linear value of the byte; FLOAT_COLOR the value and `srgb_to_linearrgb_v4`. False for another property.
+fn color_layer_set(c: &mut ColorLayer, prop: &str, v: &[f64]) -> bool {
+    use hcsmith_core::bm::mesh::round_fl_to_uchar_clamp;
+    use hcsmith_core::topomesh::{linearrgb_to_srgb_simd, srgb_to_linearrgb, unit_float_to_uchar_clamp};
+    use hcsmith_formats::color::srgb_to_linearrgb_simd;
+    let f: Vec<f32> = match (c.byte, prop) {
+        (true, "color" | "color_srgb") => v
+            .iter()
+            .enumerate()
+            .map(|(i, &x)| {
+                let x = x as f32;
+                let b = if prop == "color_srgb" {
+                    round_fl_to_uchar_clamp(x * 255.0)
+                } else {
+                    unit_float_to_uchar_clamp(if i % 4 == 3 { x } else { linearrgb_to_srgb_simd(x) })
+                };
+                if i % 4 == 3 { b as f32 * (1.0 / 255.0) } else { srgb_to_linearrgb(b as f32 * (1.0 / 255.0)) }
+            })
+            .collect(),
+        (false, "color") => v.iter().map(|&x| x as f32).collect(),
+        (false, "color_srgb") => v.iter().enumerate().map(|(i, &x)| if i % 4 == 3 { x as f32 } else { srgb_to_linearrgb_simd(x as f32) }).collect(),
+        _ => return false,
+    };
+    for (d, s) in c.data.iter_mut().zip(f.chunks(4)) {
+        *d = [s[0], s[1], s[2], s[3]];
+    }
+    true
 }
 
 /// `color_srgb` of a color attribute: bytes / 255 (BYTE_COLOR) or `linearrgb_to_srgb` (FLOAT_COLOR).
@@ -976,6 +1052,11 @@ fn flat_set(m: &mut TopoMesh, target: &str, prop: &str, v: &[f64]) -> PyResult<(
                     return Err(no_prop(target, prop));
                 }
                 a.set_f64(v).map_err(|e| PyValueError::new_err(e.to_string()))?;
+            } else if let Some(n) = target.strip_prefix("color:") {
+                let c = m.color_layers.iter_mut().find(|c| c.name == n).ok_or_else(|| PyKeyError::new_err(format!("color attribute '{n}' not found")))?;
+                if !color_layer_set(c, prop, v) {
+                    return Err(no_prop(target, prop));
+                }
             } else if let Some(n) = target.strip_prefix("shape_key:") {
                 let k = m.shape_keys.iter_mut().find(|k| k.name == n).ok_or_else(|| PyKeyError::new_err(format!("shape key '{n}' not found")))?;
                 if prop != "co" {

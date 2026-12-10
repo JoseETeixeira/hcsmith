@@ -534,11 +534,32 @@ class Image:
             self._dirty = False
 
     def save_render(self, filepath, scene=None, quality=0):
-        """Save with the render settings of the scene. hcsmith writes the image like ``save``
-        (view transform "Standard"); a different view transform is not applied."""
-        path = str(filepath)
-        data = self._encode(path, quality)
-        with open(_abspath(path), "wb") as f:
+        """Save with the render settings of the scene (``scene.render.image_settings``: file_format, color_depth,
+        color_mode, quality; Blender ``image_save_options_init`` with ``save_as_render``), for each image: a PNG
+        with color_depth "8" is an 8-bit PNG also for a float image. ``scene`` None: ``context.scene``. Colour: a
+        float image gets ``scene.view_settings`` (AgX, Filmic, Standard, looks, exposure, gamma; LUTs: env
+        HCSMITH_OCIO_DIR, else the copy in the build). The image "Render Result" gets the dither noise of
+        ``scene.render.dither_intensity`` in an 8-bit file, as in Blender; other images get no dither."""
+        if scene is None:
+            from . import context
+            scene = context.scene
+        isf = scene.render.image_settings
+        fmt = str(getattr(isf, "file_format", "PNG"))
+        if fmt not in ("PNG", "JPEG"):
+            raise RuntimeError("Error: Image '%s' could not be saved to '%s' (file format %s is not supported: PNG, JPEG)"
+                               % (self._name, filepath, fmt))
+        depth = int(str(getattr(isf, "color_depth", "8")) or 8) if fmt == "PNG" else 8
+        mode = str(getattr(isf, "color_mode", "RGBA"))
+        if fmt == "JPEG" and mode == "RGBA":
+            mode = "RGB"  # JPEG has no alpha (the Blender enum gives RGB)
+        q = int(quality) or int(getattr(isf, "quality", 0) or 0) or None
+        b = self._need_buf("save")
+        vs = getattr(scene, "view_settings", None)
+        view = _json.dumps(vs.to_dict()) if vs is not None else None
+        dither = float(getattr(scene.render, "dither_intensity", 0.0)) if self._name == "Render Result" else 0.0
+        data = b.encode(self._colorspace, self._source == "GENERATED", fmt, depth, mode, q, as_render=True,
+                        view_settings=view, dither=dither)
+        with open(_abspath(str(filepath)), "wb") as f:
             f.write(data)
 
     def copy(self):
@@ -732,10 +753,27 @@ class Images:
         """The Image of glTF image ``index`` of ``scene`` (after ``sync_scene``), or None."""
         return self._scenes.get(id(scene), {}).get(index)
 
+    def scene_index(self, scene, im):
+        """The glTF image index of ``im`` in ``scene`` (the image of the file, or the image that a
+        material flush added), or None."""
+        if getattr(im, "_scene", None) is not None and im._scene[0] is scene:
+            return im._scene[1]
+        for idx, other in scene.__dict__.get("_hcs_added_images", {}).items():
+            if other is im and im in self._items:
+                return idx
+        return None
+
+    def add_scene_image(self, scene, index, im):
+        """Record that glTF image ``index`` of ``scene`` holds ``im`` (a material flush added it):
+        a later flush replaces its bytes when the pixels change. The record is on the scene object
+        (an ``id`` of a removed scene can come again)."""
+        scene.__dict__.setdefault("_hcs_added_images", {})[index] = im
+
     def flush_scene(self, scene):
         """Write the changed images of ``scene`` into its glTF images before a save (the Blender
         exporter writes the packed bytes, or a PNG/JPEG of a changed buffer)."""
-        known = self._scenes.get(id(scene), {})
+        known = dict(self._scenes.get(id(scene), {}))
+        known.update(scene.__dict__.get("_hcs_added_images", {}))
         for idx, im in known.items():
             if im not in self._items:
                 continue

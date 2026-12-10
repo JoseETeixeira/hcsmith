@@ -690,6 +690,14 @@ class _ColorAttribute:
                 return "CORNER" if corner else "POINT"
         raise ReferenceError("color attribute %r was removed" % self.name)
 
+    @property
+    def data_type(self):
+        return self._me.attributes[self.name].data_type
+
+    @property
+    def data(self):
+        return self._me.attributes[self.name].data
+
     def __repr__(self):
         return "<ColorAttribute %r>" % self.name
 
@@ -703,8 +711,22 @@ class ColorAttributes(_Seq):
     def _item(self, i):
         return _ColorAttribute(self._me, self._me._d.color_names()[i][0])
 
+    def __getitem__(self, key):
+        if isinstance(key, str):
+            if key not in [n for n, _ in self._me._d.color_names()]:
+                raise KeyError("bpy_prop_collection[key]: key \"%s\" not found" % key)
+            return _ColorAttribute(self._me, key)
+        return _Seq.__getitem__(self, key)
+
+    def get(self, key, default=None):
+        return self[key] if key in [n for n, _ in self._me._d.color_names()] else default
+
     def new(self, name, type="BYTE_COLOR", domain="CORNER"):
-        self._me._d.color_new(name, domain == "CORNER")
+        if type not in ("FLOAT_COLOR", "BYTE_COLOR"):
+            raise TypeError("ColorAttributes.new(): type %r not found in ('FLOAT_COLOR', 'BYTE_COLOR')" % (type,))
+        if domain not in ("POINT", "CORNER"):
+            raise TypeError("ColorAttributes.new(): domain %r not found in ('POINT', 'CORNER')" % (domain,))
+        self._me._d.color_new(name, domain == "CORNER", type == "BYTE_COLOR")
         return _ColorAttribute(self._me, name)
 
     def remove(self, attr):
@@ -740,6 +762,10 @@ class _AttributeValue:
     def _put(self, prop, v):
         a = self._attr
         n = _ATTR_COMPS[a.data_type]
+        if a._kind == "color":
+            # One item only (a write of all items would convert the other items again).
+            a._me._d.color_item_set(a.name, self.index, prop, [float(x) for x in v])
+            return
         buf = [0] * (len(a.data) * n)
         a.data.foreach_get(prop, buf)
         v = list(v) if n > 1 else [v]
@@ -793,6 +819,10 @@ class _AttributeValue:
     def color_srgb(self):
         return list(self._row("color_srgb"))
 
+    @color_srgb.setter
+    def color_srgb(self, v):
+        self._put("color_srgb", v)
+
 
 class _AttributeData(_Seq):
     __slots__ = ("_attr",)
@@ -818,6 +848,9 @@ class _AttributeData(_Seq):
             return "vertices", "co" if prop == "vector" else prop
         if a.name == "material_index":
             return "polygons", "material_index" if prop == "value" else prop
+        if a._kind == "color":
+            # Color layers (color_attributes, glTF COLOR_n): FLOAT_COLOR / BYTE_COLOR RNA values.
+            return "color:" + a.name, prop
         raise NotImplementedError("attribute %r: data access is not supported yet" % a.name)
 
     def foreach_get(self, attr, seq):
@@ -1838,9 +1871,17 @@ class Scene:
         self._d.remove_objects(list(self._d.node_uids()))
 
     def op(self, name, **params):
-        """Run an hcsmith op (see ``hcsmith spec``) on this scene. Returns the result dict."""
+        """Run an hcsmith op (see ``hcsmith spec``) on this scene. Returns the result dict.
+        The op sees the current materials (node trees), images, actions and meshes (with all colour
+        layers): the same flush as ``save``."""
         params = {k: _op_value(v) for k, v in params.items()}
         params["op"] = name
+        from . import _material
+        _material.flush_scene(self)
+        image.images.flush_scene(self)
+        _flush_actions = getattr(_action, "flush_scene", None)
+        if _flush_actions is not None:
+            _flush_actions(self)
         return _json.loads(self._d.run_op(_json.dumps(params)))
 
 
@@ -2046,6 +2087,7 @@ _sys.modules["hcsmith.ops"] = ops
 
 # Render API (M6 step 0): cameras, lights, worlds, scene render values, render engines.
 from . import _render  # noqa: E402  (lead file)
+from . import _render_eevee  # noqa: E402,F401  (lane M6-B)
 from ._render import Camera, Light, World, RenderSettings, register_engine, engines  # noqa: E402,F401
 from . import _render_workbench  # noqa: E402,F401  (lane M6-A: Workbench engine, camera API)
 from . import _render_anim  # noqa: E402,F401  (lane M6-C: animation render, frame_step, render.ffmpeg)

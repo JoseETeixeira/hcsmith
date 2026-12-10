@@ -20,6 +20,8 @@ pub mod project_op;
 pub mod margin;
 pub mod light;
 pub mod material;
+/// Node-tree emission evaluator for pass emission (lane M6-E).
+pub mod nodes;
 pub mod passes;
 pub mod raster;
 pub mod tangent;
@@ -55,6 +57,8 @@ pub struct BakeParams {
     pub margin_type: String,
     /// adjacent_faces: join mesh edges by vertex position (the glTF split at UV seams is undone).
     pub margin_weld: bool,
+    /// The low object as after a Blender glTF import with merge_vertices and shade_smooth_by_angle (cage ray normals).
+    pub low_smooth_angle_deg: Option<f32>,
     pub cage_extrusion_m: f32,
     pub max_ray_distance_m: f32,
     pub normal_space: Space,
@@ -87,6 +91,7 @@ impl BakeParams {
             margin_px: 16,
             margin_type: "extend".into(),
             margin_weld: false,
+            low_smooth_angle_deg: None,
             cage_extrusion_m: 0.0,
             max_ray_distance_m: 0.0,
             normal_space: Space::Tangent,
@@ -170,6 +175,9 @@ fn bake_inner(scene: &Scene, p: &BakeParams) -> Result<BakeImage> {
         return Err(Error::msg("bake: pass 'normal' needs at least one 'high' object (the low surface normal is the flat colour 128,128,255). Valid passes with no high: ao, base_color, emission, roughness, metallic, texture"));
     }
     let mut low = tess::BakeMesh::from_scene(scene, low_node)?;
+    if let Some(deg) = p.low_smooth_angle_deg {
+        low.smooth_by_angle((deg as f64).to_radians() as f32);
+    }
     if !low.has_uv(p.uv_set) {
         let have: Vec<String> = (0..low.uvs.len()).filter(|&s| low.has_uv(s)).map(|s| format!("{s}")).collect();
         return Err(Error::msg(format!(
@@ -231,6 +239,15 @@ fn bake_inner(scene: &Scene, p: &BakeParams) -> Result<BakeImage> {
     } else {
         None
     };
+    // Pass emission: materials with a shader node tree (extras.hcsmith_nodes) use the node evaluator.
+    let node_mats = if p.pass == Pass::Emission {
+        let surf: Vec<&tess::BakeMesh> = if highs.is_empty() { vec![&low] } else { highs.iter().collect() };
+        let used: Vec<usize> = surf.iter().flat_map(|bm| bm.prims.iter().filter_map(|pr| pr.material)).collect();
+        let nm = nodes::NodeMats::load(scene, &used)?;
+        if nm.trees.is_empty() { None } else { Some(nm) }
+    } else {
+        None
+    };
     let mats = Some(mats_all);
     let mut occ: Vec<Bvh> = vec![];
     // Scene node of each occluder BVH (used to skip the shaded triangle itself, as Cycles does).
@@ -256,9 +273,10 @@ fn bake_inner(scene: &Scene, p: &BakeParams) -> Result<BakeImage> {
     }
     let occ_ref: &[Bvh] = if p.pass == Pass::Ao && p.occluders.is_none() && !highs.is_empty() { &high_set.bvhs } else { &occ };
     let occ_set = passes::Occluders { bvhs: occ_ref, nodes: &occ_nodes };
-    let vals = match light_vals {
-        Some(v) => v,
-        None => passes::evaluate(p.pass, &low, &high_set, &hits, mats.as_ref(), &occ_set, p.samples.max(1), p.ao_distance_m, &p.source_slot, use_map),
+    let vals = match (light_vals, &node_mats) {
+        (Some(v), _) => v,
+        (None, Some(nm)) => nodes::evaluate(&low, &high_set, &hits, mats.as_ref().expect("materials"), nm),
+        (None, None) => passes::evaluate(p.pass, &low, &high_set, &hits, mats.as_ref(), &occ_set, p.samples.max(1), p.ao_distance_m, &p.source_slot, use_map),
     };
     let t_pass = t0.elapsed().as_secs_f64();
     // 4. Buffer in Blender row order (row 0 = bottom).
@@ -506,6 +524,7 @@ pub fn params_from_args(a: &Args) -> Result<BakeParams> {
     }
     p.margin_type = a.str("margin_type");
     p.margin_weld = a.bool("margin_weld");
+    p.low_smooth_angle_deg = a.opt_num("low_smooth_angle_deg").map(|x| x as f32);
     if !MARGIN_TYPES.contains(&p.margin_type.as_str()) {
         return Err(Error::msg(format!("bake: bad margin_type. Valid: {}", MARGIN_TYPES.join(", "))));
     }
@@ -613,7 +632,8 @@ the low tangent space (MikkTSpace of the low mesh, OpenGL green up by default; f
 open cosine-weighted rays (white = open). Passes base_color/emission/roughness/metallic/texture: glTF material values of the \
 high surface. With high = [] the low object bakes its own material/AO into the UV set uv_set. Space: Z-up world metres. \
 normal_space object/world and pass position use Blender axes (X right, Y back, Z up); for glTF Y-up axes give \
-swizzle [\"+X\",\"+Z\",\"-Y\"]. The high normalTexture is applied as Cycles does (high_normal_map = true).";
+swizzle [\"+X\",\"+Z\",\"-Y\"]. The high normalTexture is applied as Cycles does (high_normal_map = true). \
+Pass emission: a material with a node tree (hcsmith node API) gives the Cycles emission of that tree.";
 
 /// Optional choice parameter without a default.
 fn opt_choice(name: &'static str, choices: &'static [&'static str], doc: &'static str) -> Param {
@@ -634,6 +654,7 @@ pub fn register(reg: &mut Registry) {
             opt("uv_set", PType::Int, json!(0), "UV set of the low object (0 = TEXCOORD_0)"),
             opt("margin_px", PType::Int, json!(16), "texel bleed outside the UV islands, pixels (Blender default 16)"),
             opt("margin_weld", PType::Bool, json!(false), "margin_type adjacent_faces: join mesh edges by vertex position, so the margin also crosses UV seams (Blender: glTF import with merge vertices). false = edges by glTF vertex index (Blender default import)"),
+            opt("low_smooth_angle_deg", PType::Num, Value::Null, "cage rays as Blender after a glTF import with merge vertices and shade smooth by this angle: low vertices joined by position, split at sharp edges"),
             choice("margin_type", Some("extend"), MARGIN_TYPES, "margin method: extend = Blender 'Extend'; adjacent_faces = Blender 'Adjacent Faces' (copies texels across mesh edges; see margin_weld). Tangent-space normal bakes always use extend, as in Blender"),
             opt("cage_extrusion_m", PType::Num, json!(0.0), "ray start offset outward from the low surface, metres (Blender cage_extrusion)"),
             opt("max_ray_distance_m", PType::Num, json!(0.0), "longest ray from the start point, metres; 0 = no limit (Blender max_ray_distance)"),

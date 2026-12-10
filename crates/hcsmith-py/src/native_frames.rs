@@ -59,7 +59,7 @@ fn render_frame_eval(
     let st = settings_from_json(&s);
     scene.flush_meshes()?;
     let mut sc = scene.core_scene().clone();
-    let opt = ExportOptions { normals: true, texcoords: true, colors: true, morph: false, morph_normal: false };
+    let opt = ExportOptions { normals: true, texcoords: true, colors: true, morph: false, morph_normal: false, all_colors: false };
     for (uid, me, mw) in &evaluated {
         if mw.len() != 16 {
             return Err(bad("matrix_world needs 16 floats"));
@@ -85,16 +85,21 @@ fn render_frame_eval(
     Ok((img.w, img.h, img.px.iter().flat_map(|p| p.iter().copied()).collect()))
 }
 
-/// Write one frame (linear RGBA floats, rows from the top, as `render_frame_eval` gives) as an 8-bit PNG with the
-/// Blender rules of `frames::to_rgba8` (Standard view transform, straight alpha). `rgba` False: RGB, the colour
-/// over black (`color_mode` RGB). The parent folders are made.
+/// Write one frame (linear RGBA floats, rows from the top, as `render_frame_eval` gives) as an 8-bit PNG as Blender
+/// writes a render result (`frames::save_png8`): the view transform of `view_settings` (JSON, the Blender names),
+/// straight alpha, the dither noise `dither` (`render.dither_intensity`). `rgba` False: RGB, the frame over black
+/// (`color_mode` RGB). `ocio_dir`: the LUT folder override. The parent folders are made.
 #[pyfunction]
-fn save_png8(path: &str, w: usize, h: usize, px: Vec<f32>, rgba: bool) -> PyResult<()> {
+#[pyo3(signature = (path, w, h, px, rgba, view_settings="{}", dither=0.0, ocio_dir=None))]
+#[allow(clippy::too_many_arguments)]
+fn save_png8(path: &str, w: usize, h: usize, px: Vec<f32>, rgba: bool, view_settings: &str, dither: f32, ocio_dir: Option<String>) -> PyResult<()> {
     if px.len() != w * h * 4 {
         return Err(bad("save_png8: the pixel count does not match the size"));
     }
+    let view: serde_json::Value = serde_json::from_str(view_settings).map_err(bad)?;
     let img = engines::ImageF32 { w, h, px: px.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect() };
-    frames::save_png8(Path::new(path), &img, rgba).map_err(rt)
+    let colour = frames::FrameColour { view, ocio_dir, dither };
+    frames::save_png8(Path::new(path), &img, rgba, &colour).map_err(rt)
 }
 
 /// The movie file of an animation render (`ffmpeg_filepath_get`): see `frames::movie_path`.

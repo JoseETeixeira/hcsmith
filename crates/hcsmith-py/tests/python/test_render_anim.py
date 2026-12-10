@@ -138,6 +138,51 @@ def movie_name_and_errors(tmp):
         pass
 
 
+@test
+def frame_set_before_first_mesh_access_keeps_rest_mesh(d):
+    """The mesh data of a skinned glTF mesh is the rest mesh of the import also when ``frame_set`` (a pose of the
+    joint nodes) comes before the first access to the mesh data (Blender makes the mesh data at the import)."""
+    def rest(frame):
+        s = hcsmith.load(os.path.join(TESTDATA, "skin_anim.glb"))
+        if frame is not None:
+            assert all(ob.animation_data is not None for ob in s.objects if ob.type == "ARMATURE")
+            s.frame_set(frame)
+        return {ob.name: [tuple(v.co) for v in ob.data.vertices] for ob in s.objects if ob.type == "MESH"}
+    ref = rest(None)
+    assert ref and all(ref.values())
+    for f in (5, 10):
+        got = rest(f)
+        assert got.keys() == ref.keys()
+        for k in ref:
+            diff = max(abs(x - y) for p, q in zip(ref[k], got[k]) for x, y in zip(p, q))
+            assert len(ref[k]) == len(got[k]) and diff == 0.0, (f, k, diff)
+
+
+@test
+def frame_set_before_new_object_keeps_bone_rest(d):
+    """A ``frame_set`` (a pose) before a new object (a structure change: the armature is read again) does not change
+    the bone rest (``matrix_local``), the pose matrices at a later frame or the evaluated mesh (``to_mesh``)."""
+    def state(early):
+        s = hcsmith.load(os.path.join(TESTDATA, "skin_anim.glb"))
+        arm = [ob for ob in s.objects if ob.type == "ARMATURE"][0]
+        assert arm.animation_data is not None
+        if early:
+            s.frame_set(10)
+        cam = hcsmith.data.objects.new("Camera", hcsmith.data.cameras.new("Camera"))
+        s.collection.objects.link(cam)
+        s.frame_set(5)
+        rest = [v for b in arm.data.bones for row in b.matrix_local for v in row]
+        pose = [v for pb in arm.pose.bones for row in pb.matrix for v in row]
+        me = [v for ob in s.objects if ob.type == "MESH" for vert in ob.to_mesh().vertices for v in vert.co]
+        return rest, pose, me
+    ref = state(False)
+    got = state(True)
+    for name, x, y in zip(("rest", "pose", "mesh"), ref, got):
+        assert len(x) == len(y) and x, name
+        diff = max(abs(p - q) for p, q in zip(x, y))
+        assert diff <= 1e-6, (name, diff)
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     tmp = argv[0] if argv else tempfile.mkdtemp(prefix="hcsmith_anim_")

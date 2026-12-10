@@ -150,6 +150,13 @@ pub fn leg_scale(src: &Armature, src_world: &M4, dst: &Armature, dst_world: &M4,
 /// the world-rest rule. `bone_map` holds (source bone, target bone) names. `scale`: the root motion
 /// scale (None: [`leg_scale`]).
 pub fn map_pose_world(src: &Armature, src_world: &M4, pose: &PoseValues, dst: &Armature, dst_world: &M4, bone_map: &[(String, String)], scale: Option<f32>) -> Result<PoseValues> {
+    map_pose_world_on(src, src_world, pose, dst, dst_world, bone_map, scale, None)
+}
+
+/// [`map_pose_world`] with the unmapped target bones at the channels of `base` (None: rest). The mapped
+/// bones are solved under the posed parents of `base`, so their world matrices follow the rule.
+#[allow(clippy::too_many_arguments)]
+pub fn map_pose_world_on(src: &Armature, src_world: &M4, pose: &PoseValues, dst: &Armature, dst_world: &M4, bone_map: &[(String, String)], scale: Option<f32>, base: Option<&PoseValues>) -> Result<PoseValues> {
     let pairs = resolve(src, dst, bone_map)?;
     let k = scale.unwrap_or_else(|| leg_scale(src, src_world, dst, dst_world, &pairs));
     let src_rest = src.rest_bones();
@@ -163,7 +170,7 @@ pub fn map_pose_world(src: &Armature, src_world: &M4, pose: &PoseValues, dst: &A
     let rw = rot3(dst_world);
     let rw_t = transpose3(&rw);
     let (dst_world_inv, _) = invert_m4(dst_world);
-    let mut out = PoseValues::rest(dst);
+    let mut out = base.cloned().unwrap_or_else(|| PoseValues::rest(dst));
     let mut mats: Vec<M4> = Vec::with_capacity(dst_rest.len());
     for d in 0..dst_rest.len() {
         if let Some(s) = mapped[d] {

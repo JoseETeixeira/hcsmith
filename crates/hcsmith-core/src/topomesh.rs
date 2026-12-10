@@ -43,6 +43,9 @@ pub struct ColorLayer {
     pub domain: Domain,
     /// Linear RGBA.
     pub data: Vec<[f32; 4]>,
+    /// The Blender attribute type: `BYTE_COLOR` (sRGB bytes) when true, `FLOAT_COLOR` when false.
+    /// `data` stays linear float; the Python attribute access converts like the RNA of the type.
+    pub byte: bool,
 }
 
 /// Domain of a generic attribute (Blender `AttrDomain`).
@@ -1357,7 +1360,7 @@ impl TopoMesh {
             if !cnames.contains(&l.name) {
                 cnames.push(l.name.clone());
                 let n = if l.domain == Domain::Corner { ncorner_self } else { nv_self };
-                self.color_layers.push(ColorLayer { name: l.name.clone(), domain: l.domain, data: vec![[1.0; 4]; n] });
+                self.color_layers.push(ColorLayer { name: l.name.clone(), domain: l.domain, data: vec![[1.0; 4]; n], byte: l.byte });
             }
         }
         for l in self.color_layers.iter_mut() {
@@ -3577,7 +3580,7 @@ pub fn from_gltf_with(scene: &Scene, mesh: usize, skin: Option<usize>, opt: &Imp
     }
     for (i, data) in cols.into_iter().enumerate() {
         let name = if i == 0 { "Color".to_string() } else { format!("Color.{i:03}") };
-        m.color_layers.push(ColorLayer { name, domain: Domain::Corner, data });
+        m.color_layers.push(ColorLayer { name, domain: Domain::Corner, data, byte: true });
     }
     // Custom attributes (mesh.py: `mesh.attributes.new(attr, get_attribute_type(...), 'POINT')`,
     // then foreach_set of the decoded accessor values). Types that Blender does not map are skipped.
@@ -3677,16 +3680,20 @@ pub fn from_gltf_with(scene: &Scene, mesh: usize, skin: Option<usize>, opt: &Imp
 pub struct ExportOptions {
     pub normals: bool,
     pub texcoords: bool,
+    /// COLOR_0 from the first colour layer.
     pub colors: bool,
     /// `export_morph`: shape keys as morph targets (`shapekeys::morph_export`).
     pub morph: bool,
     /// `export_morph_normal`: morph target normals (only with `normals`).
     pub morph_normal: bool,
+    /// With `colors`: COLOR_1, COLOR_2, ... from the other colour layers too (the in-memory
+    /// document of `hcsmith py`; `from_gltf` reads them back as Color.001, Color.002, ...).
+    pub all_colors: bool,
 }
 
 impl Default for ExportOptions {
     fn default() -> Self {
-        ExportOptions { normals: true, texcoords: true, colors: false, morph: true, morph_normal: true }
+        ExportOptions { normals: true, texcoords: true, colors: false, morph: true, morph_normal: true, all_colors: false }
     }
 }
 
@@ -3837,12 +3844,17 @@ pub fn to_gltf_xf(m: &TopoMesh, opt: &ExportOptions, xf: Option<&ExportXf>) -> (
     if m.materials.is_empty() {
         slots.iter_mut().for_each(|s| *s = -1);
     }
+    let ncol = match (opt.colors, opt.all_colors) {
+        (false, _) => 0,
+        (true, false) => m.color_layers.len().min(1),
+        (true, true) => m.color_layers.len(),
+    };
     let mut uniq_slots: Vec<i32> = slots.clone();
     uniq_slots.sort_unstable();
     uniq_slots.dedup();
     for slot in uniq_slots {
         let corners: Vec<u32> = tris.iter().zip(&slots).filter(|(_, s)| **s == slot).flat_map(|(t, _)| t.iter().copied()).collect();
-        // Records: vertex_index, normal xyz, uv (u, v) per layer, color rgba.
+        // Records: vertex_index, normal xyz, uv (u, v) per layer, color rgba per exported colour layer.
         let rec = |c: u32| -> Vec<u32> {
             let c = c as usize;
             let mut r = vec![m.corner_verts[c]];
@@ -3862,11 +3874,9 @@ pub fn to_gltf_xf(m: &TopoMesh, opt: &ExportOptions, xf: Option<&ExportXf>) -> (
                 let v = ns[c];
                 r.extend([fbits(v[0]), fbits(v[2]), fbits(-v[1])]);
             }
-            if opt.colors {
-                if let Some(l) = m.color_layers.first() {
-                    let col = if l.domain == Domain::Corner { l.data[c] } else { l.data[m.corner_verts[c] as usize] };
-                    r.extend(col.iter().map(|&x| fbits(x)));
-                }
+            for l in &m.color_layers[..ncol] {
+                let col = if l.domain == Domain::Corner { l.data[c] } else { l.data[m.corner_verts[c] as usize] };
+                r.extend(col.iter().map(|&x| fbits(x)));
             }
             r
         };
@@ -3888,7 +3898,7 @@ pub fn to_gltf_xf(m: &TopoMesh, opt: &ExportOptions, xf: Option<&ExportXf>) -> (
         let mut pos = Vec::with_capacity(uniq.len() * 3);
         let mut nor = Vec::new();
         let mut uvd: Vec<Vec<f32>> = vec![Vec::new(); if opt.texcoords { m.uv_layers.len() } else { 0 }];
-        let mut cold = Vec::new();
+        let mut cold: Vec<Vec<f32>> = vec![Vec::new(); ncol];
         let mut tpos: Vec<Vec<f32>> = vec![Vec::with_capacity(uniq.len() * 3); nk];
         let mut tnor: Vec<Vec<f32>> = vec![Vec::with_capacity(uniq.len() * 3); morph_normals.len()];
         let mut src = Vec::with_capacity(uniq.len());
@@ -3920,8 +3930,9 @@ pub fn to_gltf_xf(m: &TopoMesh, opt: &ExportOptions, xf: Option<&ExportXf>) -> (
                 t.extend([f32::from_bits(r[k]), f32::from_bits(r[k + 1]), f32::from_bits(r[k + 2])]);
                 k += 3;
             }
-            if opt.colors && !m.color_layers.is_empty() {
-                cold.extend((0..4).map(|j| f32::from_bits(r[k + j])));
+            for l in cold.iter_mut() {
+                l.extend((0..4).map(|j| f32::from_bits(r[k + j])));
+                k += 4;
             }
         }
         let mut attrs = vec![Attribute::new("POSITION", 3, pos)];
@@ -3931,8 +3942,8 @@ pub fn to_gltf_xf(m: &TopoMesh, opt: &ExportOptions, xf: Option<&ExportXf>) -> (
         for (i, l) in uvd.into_iter().enumerate() {
             attrs.push(Attribute::new(&format!("TEXCOORD_{i}"), 2, l));
         }
-        if !cold.is_empty() {
-            attrs.push(Attribute::new("COLOR_0", 4, cold));
+        for (i, l) in cold.into_iter().enumerate() {
+            attrs.push(Attribute::new(&format!("COLOR_{i}"), 4, l));
         }
         let material = if slot >= 0 { m.materials.get(slot as usize).copied().flatten() } else { None };
         let targets: Vec<Vec<Attribute>> = tpos

@@ -254,6 +254,34 @@ def spec_py_names_the_render_api():
     assert "## Render API (bpy shape)" in t and "`lens`=50.0" in t and "register_engine" in t, t[-2000:]
 
 
+def png_ihdr(path):
+    import struct
+    with open(path, "rb") as f:
+        data = f.read(29)
+    assert data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR", path
+    w, h, depth, ctype = struct.unpack(">IIBB", data[16:26])
+    return w, h, depth, ctype
+
+
+@test
+def save_render_uses_scene_image_settings():
+    """``Image.save_render`` writes with ``scene.render.image_settings`` (Blender 5.2): a float image with
+    color_depth "8" gives an 8-bit PNG (M6-F fault B: hcsmith wrote 16 bit)."""
+    s = hcsmith.new_scene()
+    s.view_settings.view_transform = "Standard"
+    im = hcsmith.data.images.new("SR", 5, 3, alpha=True, float_buffer=True)
+    im.pixels = [0.25, 0.5, 1.2, 0.5] * 15
+    isf = s.render.image_settings
+    isf.file_format = "PNG"
+    d = tmpdir()
+    for k, (mode, depth, want) in enumerate((("RGBA", "8", (8, 6)), ("RGB", "8", (8, 2)), ("RGBA", "16", (16, 6)), ("BW", "8", (8, 0)))):
+        isf.color_mode = mode
+        isf.color_depth = depth
+        p = os.path.join(d, "save_render_%d.png" % k)
+        im.save_render(p, scene=s)
+        assert png_ihdr(p) == (5, 3) + want, (mode, depth, png_ihdr(p))
+
+
 def main():
     failed = 0
     for fn in TESTS:

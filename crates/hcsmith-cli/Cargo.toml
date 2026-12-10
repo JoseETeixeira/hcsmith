@@ -17,15 +17,20 @@ cloth = ["dep:hcsmith-cloth", "hcsmith-py?/cloth"]
 bake = ["dep:hcsmith-bake", "hcsmith-py?/bake"]
 sculpt = ["dep:hcsmith-sculpt", "hcsmith-py?/sculpt"]
 py = ["dep:hcsmith-py", "dep:pyo3", "pyo3/auto-initialize"]
+# `motion`: MotionBricks ops (crate hcsmith-motion). Not a default: it loads ONNX Runtime at run time, and the
+# model files are not in the repo (guides/motion.md).
+motion = ["dep:hcsmith-motion"]
 
 [dependencies]
 hcsmith-image = { path = "../hcsmith-image" }
 hcsmith-fbx = { path = "../hcsmith-fbx" }
 hcsmith-formats = { path = "../hcsmith-formats" }
+hcsmith-render = { path = "../hcsmith-render" }
 hcsmith-core.workspace = true
 hcsmith-cloth = { path = "../hcsmith-cloth", optional = true }
 hcsmith-bake = { path = "../hcsmith-bake", optional = true }
 hcsmith-sculpt = { path = "../hcsmith-sculpt", optional = true }
+hcsmith-motion = { path = "../hcsmith-motion", optional = true }
 serde_json.workspace = true
 hcsmith-py = { path = "../hcsmith-py", optional = true }
 pyo3 = { workspace = true, optional = true }

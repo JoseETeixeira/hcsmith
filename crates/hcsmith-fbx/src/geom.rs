@@ -210,7 +210,7 @@ pub fn read_geom(obj: &Elem, s: &GeomSettings, warnings: &mut Vec<String>) -> To
             for l in obj.find_all(b"LayerElementColor") {
                 let (lname, mapping, reference) = layer_info(l);
                 // Blender default color attribute value: (0, 0, 0, 0)? A new attribute is zero.
-                let mut col = ColorLayer { name: lname, domain: Domain::Corner, data: vec![[0.0, 0.0, 0.0, 0.0]; tot_loops] };
+                let mut col = ColorLayer { name: lname, domain: Domain::Corner, data: vec![[0.0, 0.0, 0.0, 0.0]; tot_loops], byte: true };
                 if let Some(d) = f64_of(l, b"Colors") {
                     let index = i64_of(l, b"ColorIndex");
                     let topo = Topo { n_vert: tot_verts, n_edge: 0, n_poly, corner_verts: &topo_cv };

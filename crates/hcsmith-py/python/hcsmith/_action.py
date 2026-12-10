@@ -9,7 +9,8 @@ handle calculation are float32 ports of blenkernel ``fcurve.cc`` and animrig.
 - ``Object.animation_data``, ``Object.animation_data_create()``, ``animation_data_clear()``,
   ``Object.keyframe_insert(data_path, index=-1, frame=None, group="")``, ``keyframe_delete``.
 - ``Scene.frame_set``: evaluates the action of each object (its slot) and writes the values, before
-  the pose handler of lane M5-B (``hcsmith._frame_handlers``).
+  the pose handler of lane M5-B (``hcsmith._frame_handlers``). A ``frame_set`` right after ``hcsmith.load``
+  poses the armature with the first glTF animation, as after ``import_scene.gltf``.
 - ``action_get_channelbag_for_slot(action, slot)`` and ``action_ensure_channelbag_for_slot`` like
   ``bpy_extras.anim_utils``.
 
@@ -153,10 +154,20 @@ def _scene_fps(scene):
     return float(r.fps) * float(r.fps_base) if r is not None else 24.0
 
 
-def _ensure_gltf(scene):
-    """The glTF animations become actions at the first use of actions or animation data, like
-    ``import_scene.gltf``: one action for each animation (named by its track name), stashed on an
-    NLA track of each animated object, the first animation active (``restore_first_anim``)."""
+def _ensure_gltf(scene, used=True):
+    """The glTF animations of the load become actions, like ``import_scene.gltf``: one action for each
+    animation (named by its track name), stashed on an NLA track of each animated object, the first
+    animation active (``restore_first_anim``).
+
+    The conversion occurs one time, at the first ``Scene.frame_set``, the first use of actions or
+    animation data, or the animation render. Thus all these see the actions of the load. The importer
+    uses the scene fps: in Blender a script sets ``render.fps`` before the import, in hcsmith after
+    ``hcsmith.load``, and the conversion uses the fps of that time.
+
+    ``used=False`` (the frame handler): the script did not get the actions, so a save keeps the glTF
+    animations of the file as they are (``flush_scene``)."""
+    if used:
+        scene.__dict__["_hcs_gltf_used"] = True
     if scene.__dict__.get("_hcs_gltf_done"):
         return
     scene.__dict__["_hcs_gltf_done"] = True
@@ -214,8 +225,10 @@ def _all_animdata(scene):
 
 def flush_scene(scene):
     """Write the actions as glTF animations before a save (the glTF exporter, ACTIONS mode, factory
-    settings). A scene whose actions were never used keeps its glTF animations as they are."""
-    if not scene.__dict__.get("_hcs_gltf_done") and not scene.__dict__.get("_hcs_actions"):
+    settings). A scene whose actions were never used keeps its glTF animations as they are (a
+    ``frame_set`` only evaluates them)."""
+    d = scene.__dict__
+    if not d.get("_hcs_gltf_used") and (d.get("_hcs_gltf_done") or not d.get("_hcs_actions")):
         return
     items = []
     for uid, ad in _all_animdata(scene):
@@ -1568,7 +1581,8 @@ extend(Object, "keyframe_delete", lambda ob: _functools.partial(_keyframe_delete
 
 def evaluate_object(ob, frame):
     """Evaluate the assigned action and slot of ``ob`` at ``frame`` and write the values."""
-    ad = _animation_data(ob)
+    _ensure_gltf(ob._s, used=False)
+    ad = _animdata_map(ob._s).get(ob._uid)
     if ad is None or ad.action is None or not ad._slot_handle:
         return
     ch = ad.action._d.evaluate_slot(ad._slot_handle, float(frame))
@@ -1577,6 +1591,8 @@ def evaluate_object(ob, frame):
 
 
 def _frame_handler(scene, frame):
+    # The glTF animations of the load are actions before the first evaluation (Blender: at the import).
+    _ensure_gltf(scene, used=False)
     m = scene.__dict__.get("_hcs_animdata")
     if not m:
         return

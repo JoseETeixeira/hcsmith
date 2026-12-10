@@ -98,36 +98,44 @@ prints `SKIP` and passes. The slow bake parity tests are `#[ignore]`: run them w
 ## Benchmark summary
 
 Method: for each of 15 agent job classes, a coding agent did the same task 10 times with hcsmith and 10 times with
-headless Blender (`blender -b` with Python). The agents ran in a sandbox. A script judge examined each output
-file. Adoption rule: the hcsmith pass rate must be equal to or more than the Blender pass rate, with equal
-quality. Speed and tokens come second.
+headless Blender (`blender -b` with Python). The agent was Claude Code with `claude-haiku-5-5`, effort low. The
+agents ran in a sandbox. A script judge examined each output file. Adoption rule: the hcsmith pass rate must be
+equal to or more than the Blender pass rate, with equal quality. Speed and tokens come second.
 
-![Benchmark chart: pass counts of Blender and hcsmith for the 15 job classes, totals 69/150 and 106/150, tokens, speed and memory.](docs/media/benchmark.gif)
+![Benchmark chart (round RC3): pass counts of Blender and hcsmith for the 15 job classes, totals 130/150 and 149/150, agent tokens, agent wall time and memory.](docs/media/benchmark.gif)
 
 | Job class | Blender pass | hcsmith pass |
 |---|---:|---:|
-| CSG: stepped well, blind shaft | 5/10 | 4/10 |
-| CSG: shelf, 2 materials | 8/10 | 10/10 |
-| CSG: wheel with spokes | 4/10 | 0/10 |
-| CSG prop with bevel and bands | 6/10 | 7/10 |
-| CSG building part, arched door | 7/10 | 7/10 |
-| CSG union with a torus | 4/10 | 10/10 |
-| Repair of a generated (Tripo) mesh | 9/10 | 10/10 |
-| Reduce to a triangle budget | 2/10 | 10/10 |
-| Inspect (quality report) | 2/10 | 10/10 |
-| UV unwrap and checker preview | 8/10 | 10/10 |
-| Textured preview render | 2/10 | 10/10 |
-| Skin weight transfer | 7/10 | 8/10 |
-| High-to-low bake | 3/10 | 6/10 |
-| Scripted sculpt | 2/10 | 0/10 |
-| Cloth drape | 0/10 | 4/10 |
-| **Total** | **69/150** | **106/150** |
+| CSG: stepped well, blind shaft | 7/10 | 10/10 |
+| CSG: shelf, 2 materials | 10/10 | 10/10 |
+| CSG: wheel with spokes | 10/10 | 10/10 |
+| CSG prop with bevel and bands | 10/10 | 10/10 |
+| CSG building part, arched door | 10/10 | 10/10 |
+| CSG union with a torus | 10/10 | 10/10 |
+| Repair of a generated (Tripo) mesh | 10/10 | 10/10 |
+| Reduce to a triangle budget | 10/10 | 10/10 |
+| Inspect (quality report) | 10/10 | 10/10 |
+| UV unwrap and checker preview | 10/10 | 10/10 |
+| Textured preview render | 9/10 | 10/10 |
+| Skin weight transfer | 10/10 | 10/10 |
+| High-to-low bake | 4/10 | 10/10 |
+| Sculpt: surface fit, no reference object | 0/10 | 10/10 |
+| Cloth drape | 10/10 | 9/10 |
+| **Total** | **130/150** | **149/150** |
 
-- hcsmith met the rule on 12 of 15 classes. The well, wheel and sculpt classes are open work.
-- Output tokens for each passed run: Blender 7,982, hcsmith 2,402 (3.3 times fewer).
-- Speed of the reference jobs (median wall time): hcsmith is 1.3 to 73 times faster on 14 classes. Cloth drape is
-  the exception: 53.8 s against 41.7 s wall time, but 54 CPU s against 449 CPU s.
-- Memory: 14 MiB to 272 MiB peak RSS, against 309 MiB to 681 MiB for Blender.
+- hcsmith met the rule on 14 of 15 classes. The difference is significant (Fisher p < 0.05) for the bake and
+  the sculpt classes.
+- Cloth drape: the rule is not met by one run (9/10 against 10/10). The failed run is an agent error: the cloth
+  is not on top of the body. No hcsmith op failed.
+- Sculpt: this task replaces the scripted sculpt task of the last round. Blender has no surface-fit op and
+  hcsmith has one (`fit`). Thus this class shows a real tool difference.
+- The agent changed since the last round (before: Codex with `gpt-6-luna`, effort low; totals 69/150 and
+  106/150). Both tools passed much more often. This round cannot separate the tool changes from the agent change.
+- Agent output tokens over 150 runs: Blender 2,065,628, hcsmith 944,205 (2.2 times fewer).
+- Agent wall time over 150 runs: Blender 14,985 s, hcsmith 5,622 s (2.7 times less).
+- Speed of the reference jobs (median wall time): hcsmith is 1.4 to 61 times faster on 13 of 14 timed classes.
+  Cloth drape is the exception: 41.4 s against 23.2 s wall time, but 42 CPU s against 266 CPU s.
+- Memory of the reference jobs: 13 MiB to 318 MiB peak RSS, against 306 MiB to 745 MiB for Blender.
 
 ## Code ported from Blender
 

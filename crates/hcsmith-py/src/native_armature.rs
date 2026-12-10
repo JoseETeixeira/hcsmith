@@ -162,7 +162,14 @@ fn read_arm(sd: &SceneData, uid: Option<u64>) -> PyResult<Armature> {
         return Ok(a);
     }
     let n = node_or_root(sd, uid)?;
-    let arm = Armature::from_scene(sd.core_scene(), n).map_err(rt)?;
+    // The rest of a glTF joint without an inverse bind matrix (and of the joints under a node that is not a
+    // joint) comes from its node TRS: read it with the node TRS of the load, not with a pose of `frame_set`
+    // (a structure change, for example a new object, makes the cache read the armature again).
+    let arm = match sd.load_trs_scene() {
+        Some(s) => Armature::from_scene(&s, n),
+        None => Armature::from_scene(sd.core_scene(), n),
+    }
+    .map_err(rt)?;
     let akey = (key.0, if arm.node == usize::MAX { u64::MAX } else { sd.uid_of(arm.node).unwrap_or(u64::MAX - 1) });
     Ok(CACHE.with(|c| {
         let mut c = c.borrow_mut();
@@ -288,7 +295,12 @@ fn evaluated_positions(mut sd: PyRefMut<'_, SceneData>, mesh_uid: u64, pose: &st
     let n = sd.node_of(mesh_uid)?;
     let (arm, fp) = read(&sd, Some(mesh_uid))?;
     let p = if pose.is_empty() { fp } else { parse_pose(pose)? };
-    let co = deform::evaluated_positions_arm(sd.core_scene(), n, &arm, &p, rest).map_err(rt)?;
+    // `deform::evaluated_positions_arm` with the mesh import of the load node TRS (`with_load_trs`): the rest
+    // mesh does not change when a pose changes the joint nodes.
+    let mi = sd.core_scene().node_mesh(n).ok_or_else(|| PyRuntimeError::new_err(format!("node {} has no mesh", sd.core_scene().node_name(n))))?;
+    let (m, _) = sd.with_load_trs(|s| hcsmith_core::topomesh::from_gltf(s, mi)).map_err(rt)?;
+    let aw = armature::armature_world(sd.core_scene(), &arm);
+    let co = deform::deform_points(&arm, &aw, &aw, &m.positions, &m.vertex_groups, &m.dverts, &p, rest);
     Ok(co.iter().flat_map(|c| c.iter().copied()).collect())
 }
 
@@ -576,6 +588,10 @@ fn armature_write_edit(mut sd: PyRefMut<'_, SceneData>, uid: u64, edit: &str, po
     }
     let uids: Vec<u64> = nodes.iter().map(|&n| sd.uid_of(n).unwrap_or(0)).collect();
     let stale: Vec<u64> = old.iter().zip(&used).filter(|(_, u)| !**u).filter_map(|(n, _)| sd.uid_of(*n)).collect();
+    // A new rest: a later mesh import uses the new bone node TRS, not the TRS of the load.
+    let mut changed = nodes.clone();
+    changed.push(arma);
+    sd.forget_load_trs(&changed);
     forget(&sd);
     Ok((uids, stale))
 }
@@ -630,6 +646,10 @@ fn skin_rebind(mut sd: PyRefMut<'_, SceneData>, uid: u64) -> PyResult<usize> {
         scene.array_mut("skins")[si]["inverseBindMatrices"] = json!(ai);
         count += 1;
     }
+    // A new bind: a later mesh import uses the current bone node TRS, not the TRS of the load.
+    let mut changed = bones;
+    changed.push(arma);
+    sd.forget_load_trs(&changed);
     forget(&sd);
     Ok(count)
 }

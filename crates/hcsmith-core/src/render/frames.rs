@@ -19,7 +19,6 @@
 use super::camera::{Camera, CameraType, SensorFit};
 use super::engines::{self, ImageF32, RenderSettings};
 use super::raster::raster_tri;
-use super::texture::lin_to_srgb;
 use crate::action::{self, gltf_anim};
 use crate::armature::{self, Armature, PoseValues};
 use crate::ops::{PType, Registry, opt, req};
@@ -375,7 +374,7 @@ impl FrameScene {
                 _ => {}
             }
         }
-        let opt = ExportOptions { normals: true, texcoords: true, colors: true, morph: false, morph_normal: false };
+        let opt = ExportOptions { normals: true, texcoords: true, colors: true, morph: false, morph_normal: false, all_colors: false };
         let aws: Vec<crate::bmath::M4> = self.arms.iter().map(|a| armature::armature_world(&out, &a.arm)).collect();
         for e in &self.evaluated {
             let base_co = match &e.key {
@@ -503,17 +502,38 @@ pub fn solid_engine(scene: &Scene, cam: &Camera, s: &RenderSettings) -> Result<I
 // Image output and the movie step
 // ------------------------------------------------------------------------------------------------
 
-/// The 8-bit RGBA bytes of a linear image (view transform Standard, sRGB display; straight alpha as a Blender PNG).
-pub fn to_rgba8(img: &ImageF32) -> Vec<u8> {
-    let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-    let mut out = Vec::with_capacity(img.px.len() * 4);
-    for p in &img.px {
-        let a = p[3].clamp(0.0, 1.0);
-        // The engine colour is premultiplied by alpha (Blender render result); the PNG has straight alpha.
-        let un = |c: f32| if a > 0.0 { c / a } else { 0.0 };
-        out.extend_from_slice(&[q(lin_to_srgb(un(p[0]))), q(lin_to_srgb(un(p[1]))), q(lin_to_srgb(un(p[2]))), q(a)]);
+/// The colour output of the frames: `scene.view_settings` (JSON with the Blender names; a missing key has the
+/// Blender default, view transform AgX), the LUT folder override and `scene.render.dither_intensity`.
+#[derive(Clone, Debug)]
+pub struct FrameColour {
+    pub view: Value,
+    pub ocio_dir: Option<String>,
+    pub dither: f32,
+}
+
+impl FrameColour {
+    /// View transform Standard and no dither (the bytes of the earlier hcsmith frames).
+    pub fn standard() -> FrameColour {
+        FrameColour { view: json!({"view_transform": "Standard", "look": "None", "exposure": 0.0, "gamma": 1.0}), ocio_dir: None, dither: 0.0 }
     }
-    out
+
+    /// The display processor (`engines::display_processor`).
+    pub fn processor(&self) -> Result<engines::DisplayProcessor> {
+        engines::display_processor(&self.view, self.ocio_dir.as_deref())
+    }
+}
+
+/// The 8-bit bytes of a linear premultiplied frame as Blender writes a render result (`engines::display_rgba8`:
+/// view transform with predivide, straight alpha, dither). `rgba` false (`color_mode` RGB): the frame over black
+/// first (`IMB_alpha_under_color_float`: alpha 1, the premultiplied colour), and the alpha bytes are 255.
+pub fn to_rgba8(img: &ImageF32, p: &engines::DisplayProcessor, dither: f32, rgba: bool) -> Vec<u8> {
+    let bytes = if rgba {
+        engines::display_rgba8(img, p, dither)
+    } else {
+        let over = ImageF32 { w: img.w, h: img.h, px: img.px.iter().map(|c| [c[0], c[1], c[2], 1.0]).collect() };
+        engines::display_rgba8(&over, p, dither)
+    };
+    bytes.concat()
 }
 
 /// Write an 8-bit RGBA PNG (the parent folders are made).
@@ -524,17 +544,17 @@ pub fn save_rgba_png(path: &Path, w: usize, h: usize, rgba: &[u8]) -> Result<()>
     image::save_buffer(path, rgba, w as u32, h as u32, image::ColorType::Rgba8).map_err(|e| Error::msg(format!("cannot write PNG {}: {e}", path.display())))
 }
 
-/// Write a frame as an 8-bit PNG (`image_settings.color_depth` "8"): RGBA with straight alpha, or (`rgba` false,
-/// `color_mode` RGB) the colour over black.
-pub fn save_png8(path: &Path, img: &ImageF32, rgba: bool) -> Result<()> {
-    let b = to_rgba8(img);
+/// Write a frame as an 8-bit PNG (`image_settings.color_depth` "8") with the colour of `colour`: RGBA with straight
+/// alpha, or (`rgba` false, `color_mode` RGB) the frame over black.
+pub fn save_png8(path: &Path, img: &ImageF32, rgba: bool, colour: &FrameColour) -> Result<()> {
+    let b = to_rgba8(img, &colour.processor()?, colour.dither, rgba);
     if rgba {
         return save_rgba_png(path, img.w, img.h, &b);
     }
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)?;
     }
-    let rgb: Vec<u8> = b.chunks_exact(4).flat_map(|p| { let a = p[3] as u32; [0, 1, 2].map(|c| ((p[c] as u32 * a + 127) / 255) as u8) }).collect();
+    let rgb: Vec<u8> = b.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
     image::save_buffer(path, &rgb, img.w as u32, img.h as u32, image::ColorType::Rgb8).map_err(|e| Error::msg(format!("cannot write PNG {}: {e}", path.display())))
 }
 
@@ -817,6 +837,16 @@ fn render_frames_op(ctx: &mut crate::ops::Ctx, a: &crate::ops::Args) -> Result<V
             Some((m, movie_path(&out_abs, start, end, ext, true)))
         }
     };
+    // Colour: the op values, else the scene values (`scene.view_settings`, `render.dither_intensity`), else the
+    // Blender defaults (AgX, dither 1).
+    let view = match a.raw("view_settings") {
+        Value::Object(_) => a.raw("view_settings").clone(),
+        Value::Null => ex("hcsmith_view").unwrap_or(json!({})),
+        _ => return Err(Error::msg("view_settings must be an object {view_transform, look, exposure, gamma}")),
+    };
+    let dither = a.opt_num("dither_intensity").or_else(|| ex("hcsmith_render").and_then(|r| r.get("dither_intensity").and_then(|d| d.as_f64()))).unwrap_or(1.0) as f32;
+    let colour = FrameColour { view, ocio_dir: a.opt_str("ocio_dir"), dither };
+    let proc = colour.processor()?;
     let fs = FrameScene::new(&ctx.scene, animation, fps)?;
     let (w, h) = settings.size();
     let mut writer = match &movie {
@@ -827,7 +857,7 @@ fn render_frames_op(ctx: &mut crate::ops::Ctx, a: &crate::ops::Args) -> Result<V
     for &f in &frames {
         let sc = fs.at(f as f32)?;
         let img = engines::render_with(&sc, &cam, &settings)?;
-        let rgba = to_rgba8(&img);
+        let rgba = to_rgba8(&img, &proc, colour.dither, true);
         let p = frame_path(&out_abs, f, ".png", true);
         save_rgba_png(Path::new(&p), w, h, &rgba)?;
         if let Some(wr) = writer.as_mut() {
@@ -842,7 +872,8 @@ fn render_frames_op(ctx: &mut crate::ops::Ctx, a: &crate::ops::Args) -> Result<V
     Ok(json!({
         "frames": files.len(), "frame_start": start, "frame_end": end, "frame_step": a.int("frame_step"),
         "first": files.first(), "last": files.last(), "video": video, "size_px": [w, h], "engine": settings.engine,
-        "fps": fps, "animation": animation, "ms": t0.elapsed().as_millis() as u64,
+        "fps": fps, "animation": animation, "view_transform": colour.view.get("view_transform").cloned().unwrap_or(json!("AgX")),
+        "dither_intensity": colour.dither, "ms": t0.elapsed().as_millis() as u64,
     }))
 }
 
@@ -865,6 +896,9 @@ pub fn register(reg: &mut Registry) {
             opt("percentage", PType::Int, json!(100), "resolution_percentage"),
             opt("film_transparent", PType::Bool, json!(false), "transparent background (RGBA)"),
             opt("engine", PType::Str, Value::Null, "render engine; default: the scene engine, else BLENDER_WORKBENCH"),
+            opt("view_settings", PType::Any, Value::Null, "{view_transform AgX|Filmic|Standard, look, exposure, gamma}; default: the scene view settings, else AgX"),
+            opt("dither_intensity", PType::Num, Value::Null, "8-bit dither noise (Blender render.dither_intensity); default: the scene value, else 1"),
+            opt("ocio_dir", PType::Str, Value::Null, "Blender colormanagement folder for the AgX/Filmic LUTs; default: env HCSMITH_OCIO_DIR, else the embedded copy"),
             opt("video", PType::Str, Value::Null, "movie container MPEG4, MKV, QUICKTIME or WEBM (H.264, CRF 23) next to the frames"),
         ],
         run: std::sync::Arc::new(render_frames_op),

@@ -732,7 +732,7 @@ fn convert_ply_to_mesh(d: &PlyData, opt: &PlyImportOptions, warnings: &mut Vec<S
         } else {
             d.vertex_colors.clone()
         };
-        m.color_layers.push(ColorLayer { name: "Col".into(), domain: Domain::Point, data });
+        m.color_layers.push(ColorLayer { name: "Col".into(), domain: Domain::Point, data, byte: false });
         names.push("Col".into());
     }
     if !d.uv_coordinates.is_empty() {

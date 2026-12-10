@@ -142,3 +142,16 @@ fn spec_py_lists_the_api() {
         assert!(s.contains(must), "spec py lacks {must}");
     }
 }
+
+#[test]
+fn python_render_eevee_tests_pass() {
+    // M6-B: scene.eevee, render.filter_size, the BLENDER_EEVEE engine, Image.save_render with the view transform.
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../hcsmith-py/tests/python/test_render_eevee.py");
+    let dir = tempfile_dir("hcsmith_py_render_eevee");
+    let out = bin().args(["py", "--venv", "/nonexistent-hcsmith-venv", script, "--", dir.to_str().unwrap()]).env_remove("HCSMITH_VENV").output().unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(out.status.success(), "{stdout}\n{stderr}");
+    assert!(stdout.contains(" 0 failed"), "{stdout}");
+}

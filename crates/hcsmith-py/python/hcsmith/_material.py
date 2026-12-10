@@ -2964,14 +2964,15 @@ def _sinf(x):
 
 
 def _image_source(scene, im, cache):
-    """The glTF image index of a Blender image: the image of the file when it is unchanged, or a
-    new image (changed pixels as PNG, packed bytes or file bytes)."""
+    """The glTF image index of a Blender image: the glTF image that the scene has for it (the image
+    of the file, or the image that an earlier flush added), or a new image (changed pixels as PNG,
+    packed bytes or file bytes). Like the Blender exporter, one Blender image gives one glTF image:
+    the bytes of a changed image are replaced in place (``Images.flush_scene``)."""
+    from . import image as _image
     key = ("img", id(im))
     if key in cache:
         return cache[key]
-    src = None
-    if getattr(im, "_scene", None) is not None and im._scene[0] is scene and not im._dirty:
-        src = im._scene[1]
+    src = _image.images.scene_index(scene, im)
     if src is None and hasattr(scene._d, "add_image"):
         data = None
         if im._dirty and im._buf is not None:
@@ -2983,6 +2984,7 @@ def _image_source(scene, im, cache):
                 data = None
         if data:
             src = scene._d.add_image(_export_image_name(im), data)
+            _image.images.add_scene_image(scene, src, im)
     cache[key] = src
     return src
 

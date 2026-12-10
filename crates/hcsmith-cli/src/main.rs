@@ -43,12 +43,16 @@ fn registry() -> hcsmith_core::ops::Registry {
     hcsmith_image::register(&mut reg);
     hcsmith_fbx::register(&mut reg);
     hcsmith_formats::register(&mut reg);
+    // PBR raster engine BLENDER_EEVEE and the op render_pbr (lane M6-B).
+    hcsmith_render::register(&mut reg);
     #[cfg(feature = "cloth")]
     hcsmith_cloth::register(&mut reg);
     #[cfg(feature = "bake")]
     hcsmith_bake::register(&mut reg);
     #[cfg(feature = "sculpt")]
     hcsmith_sculpt::register(&mut reg);
+    #[cfg(feature = "motion")]
+    hcsmith_motion::register(&mut reg);
     reg
 }
 
@@ -56,12 +60,15 @@ fn registry() -> hcsmith_core::ops::Registry {
 fn notes() -> Vec<(&'static str, &'static str)> {
     #[allow(unused_mut)]
     let mut notes: Vec<(&str, &str)> = vec![("workbench", include_str!("../guides/workbench.md"))];
+    notes.push(("render_pbr", include_str!("../guides/render_pbr.md")));
     #[cfg(feature = "cloth")]
     notes.push(("cloth", include_str!("../guides/cloth.md")));
     #[cfg(feature = "bake")]
     notes.push(("bake", include_str!("../guides/bake.md")));
     #[cfg(feature = "sculpt")]
     notes.push(("sculpt", include_str!("../guides/sculpt.md")));
+    #[cfg(feature = "motion")]
+    notes.push(("motion", include_str!("../guides/motion.md")));
     notes
 }
 

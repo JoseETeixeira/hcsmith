@@ -24,6 +24,11 @@ fn run(ctx: &mut Ctx, op: serde_json::Value) -> hcsmith_core::Result<serde_json:
     (spec.run)(ctx, &args)
 }
 
+/// View transform Standard: the core test build has no AgX processor (hcsmith-render registers it).
+fn standard() -> serde_json::Value {
+    json!({"view_transform": "Standard", "look": "None", "exposure": 0.0, "gamma": 1.0})
+}
+
 fn camera() -> serde_json::Value {
     json!({"type": "PERSP", "lens": 50.0, "location": [0.0, -6.0, 1.0], "rotation_euler_deg": [90.0, 0.0, 0.0]})
 }
@@ -37,7 +42,8 @@ fn render_frames_matches_blender_names_and_silhouettes() {
     let r = run(
         &mut ctx,
         json!({"op": "render_frames", "out": out.join("frame_####").to_string_lossy(), "camera": camera(), "frame_start": 1,
-               "frame_end": 10, "frame_step": 3, "size_px": [64, 64], "film_transparent": true, "engine": "HCSMITH_SOLID"}),
+               "frame_end": 10, "frame_step": 3, "size_px": [64, 64], "film_transparent": true, "engine": "HCSMITH_SOLID",
+               "view_settings": standard()}),
     )
     .unwrap();
     assert_eq!(r["frames"], 4, "{r}");
@@ -65,7 +71,13 @@ fn render_frames_errors_are_clear() {
     let out = std::env::temp_dir().join(format!("hcsmith_frames_err_{}", std::process::id()));
     let mut ctx = Ctx::new(&out);
     ctx.scene = Scene::load(&data("skin_anim.glb")).unwrap();
-    let base = json!({"op": "render_frames", "out": out.join("f_####").to_string_lossy(), "camera": camera(), "size_px": 32});
+    let base = json!({"op": "render_frames", "out": out.join("f_####").to_string_lossy(), "camera": camera(), "size_px": 32,
+                      "view_settings": standard()});
+    // The core alone has no AgX processor (hcsmith-render registers it): AgX, the Blender default, is a clear error.
+    let mut o = base.clone();
+    o["view_settings"] = json!({"view_transform": "AgX"});
+    let e = run(&mut ctx, o).unwrap_err().to_string();
+    assert!(e.contains("hcsmith-render"), "{e}");
     let mut o = base.clone();
     o["frame_step"] = json!(0);
     assert!(run(&mut ctx, o).unwrap_err().to_string().contains("frame_step"));
@@ -91,7 +103,7 @@ fn render_frames_default_engine_is_workbench() {
     let r = run(
         &mut ctx,
         json!({"op": "render_frames", "out": out.join("frame_####").to_string_lossy(), "camera": camera(), "frame_start": 1,
-               "frame_end": 10, "frame_step": 3, "size_px": [64, 64], "film_transparent": true}),
+               "frame_end": 10, "frame_step": 3, "size_px": [64, 64], "film_transparent": true, "view_settings": standard()}),
     )
     .unwrap();
     assert_eq!(r["engine"], "BLENDER_WORKBENCH", "{r}");

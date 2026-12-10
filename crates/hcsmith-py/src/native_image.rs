@@ -183,8 +183,11 @@ impl ImageBuf {
 
     /// Encode for `Image.save()`. `colorspace`: the image colour space; `generated`: the image is
     /// generated. `file_format`, `depth` (8/16), `color_mode`, `quality` override the defaults
-    /// that Blender takes from the buffer. Returns the file bytes.
-    #[pyo3(signature = (colorspace, generated=false, file_format=None, depth=None, color_mode=None, quality=None))]
+    /// that Blender takes from the buffer. `as_render`: `Image.save_render` (`save_as_render`): the view transform
+    /// of `view_settings` (JSON, the Blender names; None: Standard), the dither noise `dither` and the LUT folder
+    /// override `ocio_dir`. Returns the file bytes.
+    #[pyo3(signature = (colorspace, generated=false, file_format=None, depth=None, color_mode=None, quality=None, as_render=false, view_settings=None, dither=0.0, ocio_dir=None))]
+    #[allow(clippy::too_many_arguments)]
     fn encode<'py>(
         &self,
         py: Python<'py>,
@@ -194,8 +197,18 @@ impl ImageBuf {
         depth: Option<u8>,
         color_mode: Option<&str>,
         quality: Option<u8>,
+        as_render: bool,
+        view_settings: Option<&str>,
+        dither: f32,
+        ocio_dir: Option<String>,
     ) -> PyResult<Bound<'py, PyBytes>> {
         let mut o = SaveOptions::from_imbuf(&self.ib, space(colorspace)?, generated);
+        o.render = as_render;
+        if let Some(v) = view_settings {
+            o.view = Some(serde_json::from_str(v).map_err(|e| PyValueError::new_err(format!("view_settings: {e}")))?);
+        }
+        o.dither = dither;
+        o.ocio_dir = ocio_dir;
         if let Some(f) = file_format {
             o.ftype = FileType::from_name(f).ok_or_else(|| PyValueError::new_err(format!("file_format {f:?} is not supported")))?;
             if o.ftype != FileType::Png {

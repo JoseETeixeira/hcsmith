@@ -130,12 +130,6 @@ def render_animation(scene=None):
             tmp = _tempfile.mkdtemp(prefix="hcsmith_frames_")
     elif fmt != "PNG":
         raise NotImplementedError("render.render(animation=True): file_format %r is not supported (PNG, FFMPEG)" % fmt)
-    # Make the mesh data of each mesh object before the first frame_set. The mesh data of a glTF skinned mesh is
-    # made at its first use from the current joint nodes; after a frame_set these hold a pose, and the rest mesh is
-    # then wrong (the import makes the meshes at the rest pose, as Blender does).
-    for ob in scene.objects:
-        if ob.type == "MESH" and ob.data is not None:
-            getattr(ob.data, "_d", None)
     # The glTF animations become actions at their first use (M5-C, like import_scene.gltf); frame_set needs them.
     from . import _action
     _action._ensure_gltf(scene)
@@ -148,6 +142,9 @@ def render_animation(scene=None):
         rgba = getattr(isf, "color_mode", "RGBA") != "RGB"
         if getattr(isf, "color_mode", "RGBA") not in ("RGB", "RGBA"):
             raise NotImplementedError("render.render(animation=True): color_mode %r is not supported (RGB, RGBA)" % isf.color_mode)
+        # The colour of the frames: scene.view_settings and render.dither_intensity, as Blender writes a render.
+        view = _json.dumps(scene.view_settings.to_dict())
+        dither = float(getattr(r, "dither_intensity", 1.0))
         last = None
         for f in frames:
             scene.frame_set(f)
@@ -158,11 +155,11 @@ def render_animation(scene=None):
                     p = _os.path.join(tmp, "%08d.png" % len(pngs))
                 else:
                     p = _os.path.abspath(r.frame_path(f)) + ".png"
-                _n.save_png8(p, w, h, px, True)
+                _n.save_png8(p, w, h, px, True, view, dither)
                 pngs.append(p)
             elif depth8:
-                # Blender PNG of a render: 8 bit (color_depth "8"), straight alpha, Standard view transform.
-                _n.save_png8(_image._abspath(r.frame_path(f)), w, h, px, rgba)
+                # Blender PNG of a render: 8 bit (color_depth "8"), straight alpha, the scene view transform.
+                _n.save_png8(_image._abspath(r.frame_path(f)), w, h, px, rgba, view, dither)
             else:
                 _save(_to_image(w, h, px), r.frame_path(f), scene)
         if last is not None:
