@@ -7,9 +7,12 @@
 //! back to it, like the mathutils callbacks. An owner is any Python object with the methods
 //! `_hcs_get(key) -> list[float]` and `_hcs_set(key, list[float])`.
 
-use pyo3::exceptions::{PyAttributeError, PyIndexError, PyRuntimeError, PyTypeError, PyValueError, PyZeroDivisionError};
+use pyo3::exceptions::{PyAttributeError, PyBufferError, PyIndexError, PyRuntimeError, PyTypeError, PyValueError, PyZeroDivisionError};
+use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PySlice, PyTuple};
+use std::os::raw::{c_char, c_int, c_void};
+use std::ptr;
 
 #[path = "noise.rs"]
 pub mod noise;
@@ -1013,6 +1016,91 @@ fn vectors_equal(a: &[f32], b: &[f32]) -> bool {
 }
 
 // ------------------------------------------------------------------------------------------------
+// Buffer protocol of the mathutils types: a float32 buffer, format "f", like Blender
+// (`numpy.asarray(vector)` is a float32 array). Matrix: shape (rows, cols) in column order (strides
+// 4 and 4 * rows, Fortran-contiguous), as the column-major storage of Blender. Differences (Blender 5.2
+// probe): hcsmith gives a read-only copy made at the export and refuses a writable request
+// (BufferError). Blender gives a view of the live values, writable on request when the object is not
+// frozen, and allows one export at a time.
+// ------------------------------------------------------------------------------------------------
+
+struct BufferData {
+    data: Vec<f32>,
+    shape: Vec<ffi::Py_ssize_t>,
+    strides: Vec<ffi::Py_ssize_t>,
+}
+
+static FORMAT_F32: &[u8] = b"f\0";
+const F32_BYTES: usize = std::mem::size_of::<f32>();
+
+/// The object for a buffer export: a BufferError (not a panic) when it is borrowed.
+fn buffer_borrow<'py, T: pyo3::PyClass<Frozen = pyo3::pyclass::boolean_struct::False>>(slf: &Bound<'py, T>) -> PyResult<PyRefMut<'py, T>> {
+    slf.try_borrow_mut().map_err(|_| PyBufferError::new_err("the object is in use"))
+}
+
+/// Fill `view` with a read-only float32 copy of `data` (`shape`; C order, or column order if
+/// `col_major`). `obj` gets a new reference.
+unsafe fn export_f32(
+    view: *mut ffi::Py_buffer,
+    flags: c_int,
+    obj: *mut ffi::PyObject,
+    data: Vec<f32>,
+    shape: &[usize],
+    col_major: bool,
+) -> PyResult<()> {
+    unsafe {
+        if view.is_null() {
+            return Err(PyBufferError::new_err("View is null"));
+        }
+        if (flags & ffi::PyBUF_WRITABLE) == ffi::PyBUF_WRITABLE {
+            return Err(PyBufferError::new_err("Object is not writable."));
+        }
+        // A column-order matrix is not C-contiguous: refuse a request that needs C order.
+        let not_c = col_major && shape.iter().filter(|&&n| n > 1).count() > 1;
+        let needs_c = (flags & ffi::PyBUF_C_CONTIGUOUS) == ffi::PyBUF_C_CONTIGUOUS
+            || ((flags & ffi::PyBUF_ND) == ffi::PyBUF_ND && (flags & ffi::PyBUF_STRIDES) != ffi::PyBUF_STRIDES);
+        if not_c && needs_c {
+            return Err(PyBufferError::new_err("the matrix buffer is in column order (not C-contiguous)"));
+        }
+        let mut strides = vec![0 as ffi::Py_ssize_t; shape.len()];
+        let mut stride = F32_BYTES as ffi::Py_ssize_t;
+        let order: Vec<usize> = if col_major { (0..shape.len()).collect() } else { (0..shape.len()).rev().collect() };
+        for i in order {
+            strides[i] = stride;
+            stride *= shape[i] as ffi::Py_ssize_t;
+        }
+        let mut b = Box::new(BufferData { data, shape: shape.iter().map(|&n| n as ffi::Py_ssize_t).collect(), strides });
+        ffi::Py_INCREF(obj);
+        (*view).obj = obj;
+        (*view).buf = b.data.as_mut_ptr() as *mut c_void;
+        (*view).len = (b.data.len() * F32_BYTES) as ffi::Py_ssize_t;
+        (*view).readonly = 1;
+        (*view).itemsize = F32_BYTES as ffi::Py_ssize_t;
+        (*view).format =
+            if (flags & ffi::PyBUF_FORMAT) == ffi::PyBUF_FORMAT { FORMAT_F32.as_ptr() as *mut c_char } else { ptr::null_mut() };
+        // No PyBUF_ND: one dimension and no shape, as PyBuffer_FillInfo.
+        let nd = (flags & ffi::PyBUF_ND) == ffi::PyBUF_ND;
+        (*view).ndim = if nd { shape.len() as c_int } else { 1 };
+        (*view).shape = if nd { b.shape.as_mut_ptr() } else { ptr::null_mut() };
+        (*view).strides =
+            if (flags & ffi::PyBUF_STRIDES) == ffi::PyBUF_STRIDES { b.strides.as_mut_ptr() } else { ptr::null_mut() };
+        (*view).suboffsets = ptr::null_mut();
+        (*view).internal = Box::into_raw(b) as *mut c_void;
+        Ok(())
+    }
+}
+
+/// Free the copy of `export_f32`.
+unsafe fn release_f32(view: *mut ffi::Py_buffer) {
+    unsafe {
+        if !(*view).internal.is_null() {
+            drop(Box::from_raw((*view).internal as *mut BufferData));
+            (*view).internal = ptr::null_mut();
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
 // Vector
 // ------------------------------------------------------------------------------------------------
 
@@ -1079,6 +1167,21 @@ fn swizzle_index(c: char) -> Option<usize> {
 
 #[pymethods]
 impl Vector {
+    /// Buffer protocol: a read-only float32 copy (format "f"); see the buffer notes above.
+    unsafe fn __getbuffer__(slf: Bound<'_, Self>, view: *mut ffi::Py_buffer, flags: c_int) -> PyResult<()> {
+        let data = {
+            let mut me = buffer_borrow(&slf)?;
+            me.sync(slf.py())?;
+            me.v.clone()
+        };
+        let n = data.len();
+        unsafe { export_f32(view, flags, slf.as_ptr(), data, &[n], false) }
+    }
+
+    unsafe fn __releasebuffer__(_slf: Bound<'_, Self>, view: *mut ffi::Py_buffer) {
+        unsafe { release_f32(view) }
+    }
+
     #[new]
     #[pyo3(signature = (seq=None))]
     fn py_new(seq: Option<&Bound<'_, PyAny>>) -> PyResult<Vector> {
@@ -2086,6 +2189,24 @@ fn parse_matrix_rows(obj: &Bound<'_, PyAny>) -> PyResult<Matrix> {
 
 #[pymethods]
 impl Matrix {
+    /// Buffer protocol: a read-only float32 copy (format "f"); see the buffer notes above.
+    unsafe fn __getbuffer__(slf: Bound<'_, Self>, view: *mut ffi::Py_buffer, flags: c_int) -> PyResult<()> {
+        let (data, rows, cols) = {
+            let mut me = buffer_borrow(&slf)?;
+            me.sync(slf.py())?;
+            let rows = me.rows;
+            let cols = me.cols;
+            let me = &*me;
+            let data: Vec<f32> = (0..cols).flat_map(|c| (0..rows).map(move |r| me.get(r, c))).collect();
+            (data, rows, cols)
+        };
+        unsafe { export_f32(view, flags, slf.as_ptr(), data, &[rows, cols], true) }
+    }
+
+    unsafe fn __releasebuffer__(_slf: Bound<'_, Self>, view: *mut ffi::Py_buffer) {
+        unsafe { release_f32(view) }
+    }
+
     #[new]
     #[pyo3(signature = (rows=None))]
     fn py_new(rows: Option<&Bound<'_, PyAny>>) -> PyResult<Matrix> {
@@ -2899,6 +3020,20 @@ impl Quaternion {
 
 #[pymethods]
 impl Quaternion {
+    /// Buffer protocol: a read-only float32 copy (format "f"); see the buffer notes above.
+    unsafe fn __getbuffer__(slf: Bound<'_, Self>, view: *mut ffi::Py_buffer, flags: c_int) -> PyResult<()> {
+        let data = {
+            let mut me = buffer_borrow(&slf)?;
+            me.sync(slf.py())?;
+            me.q.to_vec()
+        };
+        unsafe { export_f32(view, flags, slf.as_ptr(), data, &[4], false) }
+    }
+
+    unsafe fn __releasebuffer__(_slf: Bound<'_, Self>, view: *mut ffi::Py_buffer) {
+        unsafe { release_f32(view) }
+    }
+
     #[new]
     #[pyo3(signature = (seq=None, angle=None))]
     fn py_new(seq: Option<&Bound<'_, PyAny>>, angle: Option<f64>) -> PyResult<Quaternion> {
@@ -3440,6 +3575,20 @@ impl Euler {
 
 #[pymethods]
 impl Euler {
+    /// Buffer protocol: a read-only float32 copy (format "f"); see the buffer notes above.
+    unsafe fn __getbuffer__(slf: Bound<'_, Self>, view: *mut ffi::Py_buffer, flags: c_int) -> PyResult<()> {
+        let data = {
+            let mut me = buffer_borrow(&slf)?;
+            me.sync(slf.py())?;
+            me.e.to_vec()
+        };
+        unsafe { export_f32(view, flags, slf.as_ptr(), data, &[3], false) }
+    }
+
+    unsafe fn __releasebuffer__(_slf: Bound<'_, Self>, view: *mut ffi::Py_buffer) {
+        unsafe { release_f32(view) }
+    }
+
     #[new]
     #[pyo3(signature = (angles=None, order="XYZ"))]
     fn py_new(angles: Option<&Bound<'_, PyAny>>, order: &str) -> PyResult<Euler> {
@@ -3656,6 +3805,16 @@ fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [f32; 3] {
 
 #[pymethods]
 impl Color {
+    /// Buffer protocol: a read-only float32 copy (format "f"); see the buffer notes above.
+    unsafe fn __getbuffer__(slf: Bound<'_, Self>, view: *mut ffi::Py_buffer, flags: c_int) -> PyResult<()> {
+        let data = buffer_borrow(&slf)?.c.to_vec();
+        unsafe { export_f32(view, flags, slf.as_ptr(), data, &[3], false) }
+    }
+
+    unsafe fn __releasebuffer__(_slf: Bound<'_, Self>, view: *mut ffi::Py_buffer) {
+        unsafe { release_f32(view) }
+    }
+
     #[new]
     #[pyo3(signature = (rgb=None))]
     fn py_new(rgb: Option<&Bound<'_, PyAny>>) -> PyResult<Color> {

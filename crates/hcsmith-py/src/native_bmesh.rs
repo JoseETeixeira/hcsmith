@@ -26,28 +26,23 @@ fn kind_of(k: &str) -> PyResult<Kind> {
     })
 }
 
-fn dead(what: &str) -> PyErr {
+/// The "has been removed" error of Blender for an element of kind `k`.
+pub(crate) fn dead(k: Kind) -> PyErr {
+    let what = match k {
+        Kind::Vert => "BMVert",
+        Kind::Edge => "BMEdge",
+        Kind::Loop => "BMLoop",
+        Kind::Face => "BMFace",
+    };
     PyReferenceError::new_err(format!("BMesh data of type {what} has been removed"))
 }
 
 impl BMeshData {
     fn chk(&self, k: Kind, s: u32) -> PyResult<()> {
-        let bm = self.bm.borrow();
-        let ok = match k {
-            Kind::Vert => bm.v.is_used(s),
-            Kind::Edge => bm.e.is_used(s),
-            Kind::Loop => bm.l.is_used(s),
-            Kind::Face => bm.f.is_used(s),
-        };
-        if ok {
+        if self.bm.borrow().is_used(k, s) {
             Ok(())
         } else {
-            Err(dead(match k {
-                Kind::Vert => "BMVert",
-                Kind::Edge => "BMEdge",
-                Kind::Loop => "BMLoop",
-                Kind::Face => "BMFace",
-            }))
+            Err(dead(k))
         }
     }
     fn layer_index(bm: &BMesh, kind: Kind, role: &Role) -> Option<usize> {
@@ -69,6 +64,22 @@ fn opt(s: u32) -> Option<u32> {
     }
 }
 
+impl BMeshData {
+    fn run_op(&self, name: &str, args_json: &str, packed: Vec<(String, String, Vec<u32>)>) -> PyResult<serde_json::Value> {
+        let mut args: serde_json::Value = serde_json::from_str(args_json).map_err(|e| PyValueError::new_err(format!("bmesh_op({name}): {e}")))?;
+        if !hcsmith_core::bm::names().contains(&name) {
+            return Err(PyValueError::new_err(format!("bmesh.ops has no op '{name}'")));
+        }
+        if !packed.is_empty() {
+            let map = args.as_object_mut().ok_or_else(|| PyValueError::new_err(format!("bmesh_op({name}): the arguments are not a JSON object")))?;
+            for (key, kind, slots) in packed {
+                map.insert(key, hcsmith_core::bm::out_elems(&kind, &slots));
+            }
+        }
+        hcsmith_core::bm::run(&mut self.bm.borrow_mut(), name, &args).map_err(|e| PyValueError::new_err(format!("bmesh.ops.{name}(): {e}")))
+    }
+}
+
 #[pymethods]
 impl BMeshData {
     #[new]
@@ -78,6 +89,12 @@ impl BMeshData {
     }
     fn copy(&self) -> BMeshData {
         BMeshData { bm: RefCell::new(self.bm.borrow().clone()) }
+    }
+    /// An empty mesh in place of this one (`Edit.free()`, a second `Edit.__init__`): `BMesh::replace`,
+    /// so the old element handles stay removed.
+    #[pyo3(signature = (use_operators=true))]
+    fn reset(&self, use_operators: bool) {
+        self.bm.borrow_mut().replace(BMesh::new(use_operators));
     }
     fn clear(&self) {
         self.bm.borrow_mut().clear();
@@ -89,19 +106,10 @@ impl BMeshData {
     }
     /// Live slots of one kind in iteration order.
     fn slots(&self, kind: &str) -> PyResult<Vec<u32>> {
-        let bm = self.bm.borrow();
-        Ok(match kind_of(kind)? {
-            Kind::Vert => bm.verts(),
-            Kind::Edge => bm.edges(),
-            Kind::Face => bm.faces(),
-            Kind::Loop => bm.loops(),
-        })
-    }
-    fn is_valid(&self, kind: &str, s: u32) -> PyResult<bool> {
-        Ok(self.chk(kind_of(kind)?, s).is_ok())
+        Ok(self.bm.borrow().slots(kind_of(kind)?))
     }
     /// The stored element index (`BMElem.index`; -1 for a new element until an index update).
-    fn index_of(&self, kind: &str, s: u32) -> PyResult<i32> {
+    pub(crate) fn index_of(&self, kind: &str, s: u32) -> PyResult<i32> {
         let k = kind_of(kind)?;
         self.chk(k, s)?;
         let bm = self.bm.borrow();
@@ -112,7 +120,7 @@ impl BMeshData {
             Kind::Face => bm.f[s].index,
         })
     }
-    fn set_index(&self, kind: &str, s: u32, i: i32) -> PyResult<()> {
+    pub(crate) fn set_index(&self, kind: &str, s: u32, i: i32) -> PyResult<()> {
         let k = kind_of(kind)?;
         self.chk(k, s)?;
         let mut bm = self.bm.borrow_mut();
@@ -143,48 +151,48 @@ impl BMeshData {
     // ---- Mesh <-> BMesh
     /// `BMesh.from_mesh(mesh)` (appends when the BMesh has data).
     fn from_mesh(&self, mesh: PyRef<'_, MeshData>) {
-        let m = mesh.slot.borrow().mesh.clone();
-        self.bm.borrow_mut().from_topo(&m);
+        self.bm.borrow_mut().from_topo(&mesh.slot.borrow().mesh);
     }
-    /// `BMesh.to_mesh`: a new mesh with the geometry in slot order.
-    fn to_mesh_data(&self) -> MeshData {
-        let m = self.bm.borrow_mut().to_topo();
-        MeshData::new(m)
+    /// `BMesh.to_mesh(mesh)`: the geometry in slot order replaces the data of `mesh`; the name and
+    /// the material slots of `mesh` stay (an empty mesh with them, then the geometry appended).
+    fn to_mesh_into(&self, mesh: PyRef<'_, MeshData>) -> PyResult<()> {
+        let t = self.bm.borrow_mut().to_topo();
+        mesh.replace_keep_slots(&t).map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     // ---- vertices
-    fn vert_co(&self, s: u32) -> PyResult<[f32; 3]> {
+    pub(crate) fn vert_co(&self, s: u32) -> PyResult<[f32; 3]> {
         self.chk(Kind::Vert, s)?;
         Ok(self.bm.borrow().v[s].co)
     }
-    fn set_vert_co(&self, s: u32, co: [f32; 3]) -> PyResult<()> {
+    pub(crate) fn set_vert_co(&self, s: u32, co: [f32; 3]) -> PyResult<()> {
         self.chk(Kind::Vert, s)?;
         self.bm.borrow_mut().v[s].co = co;
         Ok(())
     }
-    fn vert_no(&self, s: u32) -> PyResult<[f32; 3]> {
+    pub(crate) fn vert_no(&self, s: u32) -> PyResult<[f32; 3]> {
         self.chk(Kind::Vert, s)?;
         Ok(self.bm.borrow().v[s].no)
     }
-    fn set_vert_no(&self, s: u32, no: [f32; 3]) -> PyResult<()> {
+    pub(crate) fn set_vert_no(&self, s: u32, no: [f32; 3]) -> PyResult<()> {
         self.chk(Kind::Vert, s)?;
         self.bm.borrow_mut().v[s].no = no;
         Ok(())
     }
-    fn vert_edges(&self, s: u32) -> PyResult<Vec<u32>> {
+    pub(crate) fn vert_edges(&self, s: u32) -> PyResult<Vec<u32>> {
         self.chk(Kind::Vert, s)?;
         Ok(self.bm.borrow().vert_edges(s))
     }
-    fn vert_faces(&self, s: u32) -> PyResult<Vec<u32>> {
+    pub(crate) fn vert_faces(&self, s: u32) -> PyResult<Vec<u32>> {
         self.chk(Kind::Vert, s)?;
         Ok(self.bm.borrow().vert_faces(s))
     }
-    fn vert_loops(&self, s: u32) -> PyResult<Vec<u32>> {
+    pub(crate) fn vert_loops(&self, s: u32) -> PyResult<Vec<u32>> {
         self.chk(Kind::Vert, s)?;
         Ok(self.bm.borrow().vert_loops(s))
     }
     /// (is_wire, is_manifold, is_boundary).
-    fn vert_state(&self, s: u32) -> PyResult<(bool, bool, bool)> {
+    pub(crate) fn vert_state(&self, s: u32) -> PyResult<(bool, bool, bool)> {
         self.chk(Kind::Vert, s)?;
         let bm = self.bm.borrow();
         Ok((bm.vert_is_wire(s), bm.vert_is_manifold(s), bm.vert_is_boundary(s)))
@@ -199,25 +207,25 @@ impl BMeshData {
     }
 
     // ---- edges
-    fn edge_verts(&self, s: u32) -> PyResult<(u32, u32)> {
+    pub(crate) fn edge_verts(&self, s: u32) -> PyResult<(u32, u32)> {
         self.chk(Kind::Edge, s)?;
         Ok(self.bm.borrow().edge_verts(s))
     }
-    fn edge_faces(&self, s: u32) -> PyResult<Vec<u32>> {
+    pub(crate) fn edge_faces(&self, s: u32) -> PyResult<Vec<u32>> {
         self.chk(Kind::Edge, s)?;
         Ok(self.bm.borrow().edge_faces(s))
     }
-    fn edge_loops(&self, s: u32) -> PyResult<Vec<u32>> {
+    pub(crate) fn edge_loops(&self, s: u32) -> PyResult<Vec<u32>> {
         self.chk(Kind::Edge, s)?;
         Ok(self.bm.borrow().edge_loops(s))
     }
     /// (is_wire, is_manifold, is_boundary).
-    fn edge_state(&self, s: u32) -> PyResult<(bool, bool, bool)> {
+    pub(crate) fn edge_state(&self, s: u32) -> PyResult<(bool, bool, bool)> {
         self.chk(Kind::Edge, s)?;
         let bm = self.bm.borrow();
         Ok((bm.edge_is_wire(s), bm.edge_is_manifold(s), bm.edge_is_boundary(s)))
     }
-    fn edge_calc_length(&self, s: u32) -> PyResult<f32> {
+    pub(crate) fn edge_calc_length(&self, s: u32) -> PyResult<f32> {
         self.chk(Kind::Edge, s)?;
         Ok(self.bm.borrow().edge_calc_length(s))
     }
@@ -242,51 +250,51 @@ impl BMeshData {
     }
 
     // ---- faces
-    fn face_verts(&self, s: u32) -> PyResult<Vec<u32>> {
+    pub(crate) fn face_verts(&self, s: u32) -> PyResult<Vec<u32>> {
         self.chk(Kind::Face, s)?;
         Ok(self.bm.borrow().face_verts(s))
     }
-    fn face_edges(&self, s: u32) -> PyResult<Vec<u32>> {
+    pub(crate) fn face_edges(&self, s: u32) -> PyResult<Vec<u32>> {
         self.chk(Kind::Face, s)?;
         Ok(self.bm.borrow().face_edges(s))
     }
-    fn face_loops(&self, s: u32) -> PyResult<Vec<u32>> {
+    pub(crate) fn face_loops(&self, s: u32) -> PyResult<Vec<u32>> {
         self.chk(Kind::Face, s)?;
         Ok(self.bm.borrow().face_loops(s))
     }
-    fn face_no(&self, s: u32) -> PyResult<[f32; 3]> {
+    pub(crate) fn face_no(&self, s: u32) -> PyResult<[f32; 3]> {
         self.chk(Kind::Face, s)?;
         Ok(self.bm.borrow().f[s].no)
     }
-    fn set_face_no(&self, s: u32, no: [f32; 3]) -> PyResult<()> {
+    pub(crate) fn set_face_no(&self, s: u32, no: [f32; 3]) -> PyResult<()> {
         self.chk(Kind::Face, s)?;
         self.bm.borrow_mut().f[s].no = no;
         Ok(())
     }
-    fn face_normal_update(&self, s: u32) -> PyResult<()> {
+    pub(crate) fn face_normal_update(&self, s: u32) -> PyResult<()> {
         self.chk(Kind::Face, s)?;
         self.bm.borrow_mut().face_normal_update(s);
         Ok(())
     }
-    fn face_normal_flip(&self, s: u32) -> PyResult<()> {
+    pub(crate) fn face_normal_flip(&self, s: u32) -> PyResult<()> {
         self.chk(Kind::Face, s)?;
         self.bm.borrow_mut().face_normal_flip(s);
         Ok(())
     }
-    fn face_mat(&self, s: u32) -> PyResult<i32> {
+    pub(crate) fn face_mat(&self, s: u32) -> PyResult<i32> {
         self.chk(Kind::Face, s)?;
         Ok(self.bm.borrow().f[s].mat_nr as i32)
     }
-    fn set_face_mat(&self, s: u32, m: i32) -> PyResult<()> {
+    pub(crate) fn set_face_mat(&self, s: u32, m: i32) -> PyResult<()> {
         self.chk(Kind::Face, s)?;
         self.bm.borrow_mut().f[s].mat_nr = m as i16;
         Ok(())
     }
-    fn face_calc_area(&self, s: u32) -> PyResult<f32> {
+    pub(crate) fn face_calc_area(&self, s: u32) -> PyResult<f32> {
         self.chk(Kind::Face, s)?;
         Ok(self.bm.borrow().face_calc_area(s))
     }
-    fn face_calc_center_median(&self, s: u32) -> PyResult<[f32; 3]> {
+    pub(crate) fn face_calc_center_median(&self, s: u32) -> PyResult<[f32; 3]> {
         self.chk(Kind::Face, s)?;
         Ok(self.bm.borrow().face_calc_center_median(s))
     }
@@ -315,7 +323,7 @@ impl BMeshData {
 
     // ---- loops
     /// (vert, edge, face, next, prev, radial_next, radial_prev).
-    fn loop_links(&self, s: u32) -> PyResult<(u32, u32, u32, u32, u32, u32, u32)> {
+    pub(crate) fn loop_links(&self, s: u32) -> PyResult<(u32, u32, u32, u32, u32, u32, u32)> {
         self.chk(Kind::Loop, s)?;
         let bm = self.bm.borrow();
         let l = &bm.l[s];
@@ -323,7 +331,7 @@ impl BMeshData {
     }
 
     // ---- header flags: "select", "hide", "smooth", "seam", "tag"
-    fn hflag(&self, kind: &str, s: u32, name: &str) -> PyResult<bool> {
+    pub(crate) fn hflag(&self, kind: &str, s: u32, name: &str) -> PyResult<bool> {
         let k = kind_of(kind)?;
         self.chk(k, s)?;
         let bit = flag_bit(name)?;
@@ -336,7 +344,7 @@ impl BMeshData {
         };
         Ok(h & bit != 0)
     }
-    fn set_hflag(&self, kind: &str, s: u32, name: &str, on: bool) -> PyResult<()> {
+    pub(crate) fn set_hflag(&self, kind: &str, s: u32, name: &str, on: bool) -> PyResult<()> {
         let k = kind_of(kind)?;
         self.chk(k, s)?;
         let bit = flag_bit(name)?;
@@ -371,7 +379,7 @@ impl BMeshData {
 
     // ---- layers
     /// Layer names of one kind and type ("uv", "color", "float", "int", ...).
-    fn layer_names(&self, kind: &str, what: &str) -> PyResult<Vec<String>> {
+    pub(crate) fn layer_names(&self, kind: &str, what: &str) -> PyResult<Vec<String>> {
         let k = kind_of(kind)?;
         let bm = self.bm.borrow();
         let cd = match k {
@@ -467,20 +475,36 @@ impl BMeshData {
     }
 
     // ---- ops
-    /// Run an op of the native op table (`hcsmith_core::bm`). Elements are `{"v"|"e"|"l"|"f": slot}`.
+    /// Run an op of the native op table (`hcsmith_core::bm`). An argument element is
+    /// `{"v"|"e"|"l"|"f": slot}`, an argument list of one kind can also be packed
+    /// (`{"__slots__": kind, "s": [...]}`); element lists and maps of the result are packed
+    /// (`{"__slots__": kind, "s": [...]}`, `{"__slotmap__": [key kind, value kind], "s": [...]}`).
     fn bmesh_op(&self, name: &str, args_json: &str) -> PyResult<String> {
-        let args: serde_json::Value = serde_json::from_str(args_json).map_err(|e| PyValueError::new_err(format!("bmesh_op({name}): {e}")))?;
-        if !hcsmith_core::bm::names().contains(&name) {
-            return Err(PyValueError::new_err(format!("bmesh.ops has no op '{name}'")));
+        Ok(self.run_op(name, args_json, Vec::new())?.to_string())
+    }
+    /// `bmesh_op` with packed lists in and out (no JSON object for each element).
+    /// `packed`: more arguments `(name, kind, slots)`, each a list of elements of one kind; they go
+    /// into the arguments as packed lists (`hcsmith_core::bm::elems`).
+    /// Returns the JSON result and the packed results `(name, value)` as handles of `bm`: a list for
+    /// `out_elems`, a dict for `out_map`. A packed result stays in the JSON result as `null`, to keep
+    /// the key order.
+    fn bmesh_op_packed(&self, py: Python<'_>, name: &str, args_json: &str, packed: Vec<(String, String, Vec<u32>)>, bm: Py<PyAny>) -> PyResult<(String, Vec<(String, Py<PyAny>)>)> {
+        let mut r = self.run_op(name, args_json, packed)?;
+        let mut outs = Vec::new();
+        if let Some(map) = r.as_object_mut() {
+            for (key, v) in map.iter_mut() {
+                if let Some((kinds, slots)) = hcsmith_core::bm::unpack_out(v) {
+                    outs.push((key.clone(), crate::native_bmelem::packed_handles(py, &bm, &kinds, &slots)?));
+                    *v = serde_json::Value::Null;
+                }
+            }
         }
-        let r = hcsmith_core::bm::run(&mut self.bm.borrow_mut(), name, &args).map_err(|e| PyValueError::new_err(format!("bmesh.ops.{name}(): {e}")))?;
-        Ok(r.to_string())
+        Ok((r.to_string(), outs))
     }
     #[staticmethod]
     fn bmesh_op_names() -> Vec<&'static str> {
         hcsmith_core::bm::names()
     }
-
     // ---- compat with the lane C probe (positions in iteration order, not slots)
     /// `bmesh.ops.remove_doubles(bm, verts=[bm.verts[i] for i in verts], dist)`.
     fn remove_doubles_in(&self, verts: Vec<u32>, dist: f32) -> PyResult<usize> {

@@ -53,8 +53,13 @@
 //!
 //! An op is `fn(&mut BMesh, &Value) -> Result<Value, String>`. Arguments and results are JSON. A
 //! mesh element is `{"v": slot}`, `{"e": slot}`, `{"l": slot}` or `{"f": slot}` (the slot id, not
-//! the index). A map (Python dict, for example `targetmap`) is `{"__map__": [[key, value], ...]}`.
-//! Python (`_bmesh.py`) encodes and decodes the elements and the maps.
+//! the index). A map argument (Python dict, for example `targetmap`) is `{"__map__": [[key, value], ...]}`.
+//! A list of elements of one kind can also be packed: `{"__slots__": "v", "s": [slot, ...]}`, and a
+//! map of elements to elements in a result is `{"__slotmap__": ["f", "f"], "s": [key, value, ...]}`
+//! (one JSON number for each element, not one object). `elems` and `geom` read both list forms,
+//! `map_pairs` reads the packed, the `__map__` and the plain list map forms; `out_elems` and `out_map`
+//! write the packed forms. Python (`_bmesh.py`) encodes and decodes the
+//! elements and the maps.
 
 use serde_json::{json, Value};
 
@@ -95,15 +100,37 @@ pub fn run(m: &mut BMesh, name: &str, args: &Value) -> Result<Value, String> {
     (op.run)(m, args)
 }
 
-/// Element slots of one kind (`"v"`, `"e"`, `"l"` or `"f"`) in an argument list.
+/// The slots of a packed element list `{"__slots__": kind, "s": [slot, ...]}`: (kind, slots).
+fn packed(v: &Value) -> Option<(&str, &[Value])> {
+    let kind = v.get("__slots__")?.as_str()?;
+    Some((kind, v.get("s")?.as_array()?.as_slice()))
+}
+
+/// Element slots of one kind (`"v"`, `"e"`, `"l"` or `"f"`) in an argument list (a JSON list of
+/// elements or a packed list).
 pub fn elems(v: &Value, kind: &str) -> Vec<u32> {
+    if let Some((k, s)) = packed(v) {
+        return if k == kind { s.iter().filter_map(Value::as_u64).map(|i| i as u32).collect() } else { Vec::new() };
+    }
     v.as_array().map(|a| a.iter().filter_map(|x| x.get(kind).and_then(Value::as_u64).map(|i| i as u32)).collect()).unwrap_or_default()
 }
 
 /// Elements of the argument `key` (all kinds, in list order): `(kind, slot)`.
 pub fn geom(args: &Value, key: &str) -> Vec<(char, u32)> {
     let mut out = Vec::new();
-    if let Some(a) = args.get(key).and_then(Value::as_array) {
+    let Some(v) = args.get(key) else { return out };
+    if let Some((k, s)) = packed(v) {
+        let k = match k {
+            "v" => 'v',
+            "e" => 'e',
+            "l" => 'l',
+            "f" => 'f',
+            _ => return out,
+        };
+        out.extend(s.iter().filter_map(Value::as_u64).map(|i| (k, i as u32)));
+        return out;
+    }
+    if let Some(a) = v.as_array() {
         for x in a {
             for k in ['v', 'e', 'l', 'f'] {
                 if let Some(i) = x.get(k.to_string().as_str()).and_then(Value::as_u64) {
@@ -115,14 +142,53 @@ pub fn geom(args: &Value, key: &str) -> Vec<(char, u32)> {
     out
 }
 
-/// JSON list of elements of one kind.
+/// Packed JSON list of elements of one kind (Python `_bmesh._decode` gives a list of elements).
 pub fn out_elems(kind: &str, slots: &[u32]) -> Value {
-    Value::Array(slots.iter().map(|&s| json!({ kind: s })).collect())
+    json!({ "__slots__": kind, "s": slots })
 }
 
-/// JSON map (a Python dict in `_bmesh.py`): `{"__map__": [[key, value], ...]}`.
+/// Packed JSON map of elements to elements (Python `_bmesh._decode` gives a dict).
 pub fn out_map(kk: &str, vk: &str, pairs: &[(u32, u32)]) -> Value {
-    json!({ "__map__": pairs.iter().map(|&(a, b)| json!([{ kk: a }, { vk: b }])).collect::<Vec<_>>() })
+    json!({ "__slotmap__": [kk, vk], "s": pairs.iter().flat_map(|&(a, b)| [Value::from(a), Value::from(b)]).collect::<Vec<Value>>() })
+}
+
+/// A JSON slot number (None when it is not a u32).
+fn slot(v: &Value) -> Option<u32> {
+    u32::try_from(v.as_u64()?).ok()
+}
+
+/// The pairs of an element map argument of kinds `kk` and `vk`, in map order. Reads the packed
+/// form of `out_map` (a raw `find_doubles` result can go into `weld_verts`), the Python form
+/// `{"__map__": [[key, value], ...]}` and a plain list of `[key, value]` pairs. A packed map of other
+/// kinds or with an odd count is an error. In the other forms, like the old reader of `targetmap`,
+/// a pair that is not of these kinds or not a u32 slot is skipped.
+pub fn map_pairs(v: &Value, kk: &str, vk: &str) -> Result<Vec<(u32, u32)>, String> {
+    if v.get("__slots__").is_some() {
+        return Err("expected an element map, not a packed element list".into());
+    }
+    if v.get("__slotmap__").is_some() {
+        let (kinds, s) = unpack_out(v).ok_or("a packed element map must be {\"__slotmap__\": [kind, kind], \"s\": [slot, ...]} with u32 slots")?;
+        if kinds != [kk, vk] || s.len() % 2 != 0 {
+            return Err(format!("expected a packed map of [{kk:?}, {vk:?}] with pairs of slots, not {kinds:?} with {} slots", s.len()));
+        }
+        return Ok(s.chunks_exact(2).map(|p| (p[0], p[1])).collect());
+    }
+    let list = v.get("__map__").unwrap_or(v);
+    let Some(a) = list.as_array() else { return Ok(Vec::new()) };
+    Ok(a.iter().filter_map(|p| Some((slot(p.get(0)?.get(kk)?)?, slot(p.get(1)?.get(vk)?)?))).collect())
+}
+
+/// A packed result of `out_elems` or `out_map`: the kinds (`[kind]` for a list, `[key kind, value
+/// kind]` for a map) and the slots (for a map, the pairs flat).
+pub fn unpack_out(v: &Value) -> Option<(Vec<String>, Vec<u32>)> {
+    let (kinds, s) = match packed(v) {
+        Some((k, s)) => (vec![k.to_string()], s),
+        None => {
+            let k = v.get("__slotmap__")?.as_array()?;
+            (k.iter().map(|x| x.as_str().map(str::to_string)).collect::<Option<Vec<_>>>()?, v.get("s")?.as_array()?.as_slice())
+        }
+    };
+    Some((kinds, s.iter().map(slot).collect::<Option<Vec<_>>>()?))
 }
 
 /// Argument helpers.
@@ -145,4 +211,33 @@ pub fn arg_vec3(args: &Value, key: &str) -> Option<[f32; 3]> {
         return None;
     }
     Some([a[0].as_f64()? as f32, a[1].as_f64()? as f32, a[2].as_f64()? as f32])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The raw `find_doubles` result goes into `weld_verts` as it is (packed map).
+    #[test]
+    fn raw_find_doubles_into_weld_verts() {
+        for form in ["packed", "python", "list"] {
+            let mut bm = BMesh::new(true);
+            let a = bm.vert_create([0.0, 0.0, 0.0], None, false);
+            let b = bm.vert_create([0.0, 0.0, 0.0], None, false);
+            let r = run(&mut bm, "find_doubles", &json!({ "verts": [{"v": a}, {"v": b}], "dist": 0.001 })).unwrap();
+            let tm = &r["targetmap"];
+            assert_eq!(map_pairs(tm, "v", "v").unwrap(), vec![(b, a)]);
+            let tm = match form {
+                "packed" => tm.clone(),
+                "python" => json!({ "__map__": [[{"v": b}, {"v": a}]] }),
+                _ => json!([[{"v": b}, {"v": a}]]),
+            };
+            run(&mut bm, "weld_verts", &json!({ "targetmap": tm })).unwrap();
+            assert_eq!(bm.totvert(), 1, "{form}");
+        }
+        assert!(map_pairs(&json!({ "__slotmap__": ["f", "f"], "s": [1, 2] }), "v", "v").is_err());
+        assert!(map_pairs(&json!({ "__slotmap__": ["v", "v"], "s": [1, 2, 3] }), "v", "v").is_err());
+        assert!(map_pairs(&json!({ "__slotmap__": ["v", "v"], "s": [1, -2] }), "v", "v").is_err());
+        assert!(map_pairs(&json!({ "__slots__": "v", "s": [1, 2] }), "v", "v").is_err());
+    }
 }

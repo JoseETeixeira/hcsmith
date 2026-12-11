@@ -1,3 +1,35 @@
+// The OCIO CPU op code in this file (log, tetrahedral 3D LUT, 1D LUT, GradingTone, GradingPrimary and CDL power
+// ops, and the MonCurve break-point constants) is ported from OpenColorIO v2.5.0 (`src/OpenColorIO/ops/`; list in
+// THIRD_PARTY.md).
+// The notice of that source (the OpenColorIO v2.5.0 `LICENSE`, BSD-3-Clause):
+//
+// Copyright Contributors to the OpenColorIO Project.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+// * Redistributions of source code must retain the above copyright
+//   notice, this list of conditions and the following disclaimer.
+// * Redistributions in binary form must reproduce the above copyright
+//   notice, this list of conditions and the following disclaimer in the
+//   documentation and/or other materials provided with the distribution.
+// * Neither the name of the copyright holder nor the names of its
+//   contributors may be used to endorse or promote products derived from
+//   this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
 //! Colour management: the Blender 5.2 view transforms (Standard, AgX, Filmic), looks, exposure and gamma for the
 //! sRGB display. Port of the OpenColorIO 2.5 processors of the Blender config
 //! (`datafiles/colormanagement/config.ocio`), as Blender builds them (`ocio_impl.cc` `createDisplayProcessor`:
@@ -5,10 +37,15 @@
 //! (OPTIMIZATION_DEFAULT; the op lists and the composed matrices are from PyOpenColorIO of the install).
 //!
 //! The OCIO CPU ops are ported in float32: `LogOpCPU` (log2 with the FLT_MIN floor), `Lut3DOpCPU` (tetrahedral),
-//! `Lut1DOpCPU` (linear), `GradingToneOpCPU` (forward, log style), `CDLOpCPU` (power, no clamp),
+//! `Lut1DOpCPU` (linear), `GradingToneOpCPU` (forward, log style), `GradingPrimaryOpCPU` (log style),
+//! `CDLOpCPU` (power, no clamp),
 //! `ExponentTransform` (clamp style) and `ExponentWithLinearTransform` (inverse: the sRGB encoding).
+//! Blender uses `getDefaultCPUProcessor` (OPTIMIZATION_DEFAULT includes FAST_LOG_EXP_POW): the log, antilog,
+//! exponent, MonCurve and CDL power ops use the SSE.h polynomials (`hcsmith_image::color::sse_*`). Standard and
+//! AgX with no look are bit-equal to that processor.
 //! The LUT files of the install are in `data/*.lut` (see `data/make_luts.py`).
 
+use hcsmith_image::color::{linear_to_srgb, sse_exp2, sse_log2, sse_power};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// `scene.view_settings` values (Blender names).
@@ -387,14 +424,14 @@ const LG2_OFFSET: f32 = 0.4989572333891767;
 const LG2_INV_SCALE: f32 = 24.99999904632568;
 const LG2_INV_OFFSET: f32 = -12.47393035888672;
 
-/// `LogOpCPU` forward base 2 (input floor FLT_MIN), then the lg2 allocation fit.
+/// `LogRendererSSE` base 2 (input floor FLT_MIN, `sseLog2`), then the lg2 allocation fit.
 fn log2_fit(c: [f32; 3]) -> [f32; 3] {
-    c.map(|x| x.max(f32::MIN_POSITIVE).log2() * LG2_SCALE + LG2_OFFSET)
+    c.map(|x| sse_log2(x.max(f32::MIN_POSITIVE)) * LG2_SCALE + LG2_OFFSET)
 }
 
-/// The inverse fit, then `LogOpCPU` inverse base 2.
+/// The inverse fit, then `AntiLogRendererSSE` base 2 (`sseExp2`).
 fn unfit_exp2(c: [f32; 3]) -> [f32; 3] {
-    c.map(|x| (x * LG2_INV_SCALE + LG2_INV_OFFSET).exp2())
+    c.map(|x| sse_exp2(x * LG2_INV_SCALE + LG2_INV_OFFSET))
 }
 
 /// The constants of `ExponentWithLinearTransform` gamma 2.4, offset 0.055 (OCIO MonCurve): the encoded-side
@@ -506,8 +543,11 @@ fn punchy(c: [f32; 3]) -> [f32; 3] {
     let mut o = c.map(|t| hs_fwd(rgb, t));
     o = o.map(|t| hs_fwd(master, t));
     o = o.map(|t| t.min(65504.0)); // ClampMaxRGB
-    // CDLOpCPU power, style noClamp: negative values pass, NaN gives 0.
-    o.map(|t| if t.is_nan() { 0.0 } else if t < 0.0 { t } else { t.powf(1.0912) })
+    // CDLRendererFwdSSE<false> (style noClamp): slope 1, offset 0; power: negative values pass, `ssePower` (0 for
+    // 0 and NaN); then saturation 1 with the SSE luma sum (r w0 + g w1) + (b w2 + a 0).
+    let o = o.map(|t| if t < 0.0 { t } else { sse_power(t, 1.0912) });
+    let luma = (o[0] * 0.2126f32 + o[1] * 0.7152f32) + (o[2] * 0.0722f32 + 0.0);
+    o.map(|t| luma + 1.0f32 * (t - luma))
 }
 
 /// The Filmic look LUT key (process space Filmic Log), or None for "None" / "Medium Contrast" (identity).
@@ -565,7 +605,7 @@ impl Display {
     pub fn apply(&self, c: [f32; 3]) -> [f32; 3] {
         let c = if self.exposure_scale != 1.0 { c.map(|x| x * self.exposure_scale) } else { c };
         let mut o = match self.vs.view_transform.as_str() {
-            "Standard" => c.map(srgb_encode),
+            "Standard" => c.map(linear_to_srgb),
             "Raw" => c,
             "AgX" => self.agx(c),
             "Filmic" => self.filmic(c),
@@ -573,9 +613,9 @@ impl Display {
             _ => unreachable!(),
         };
         if self.vs.gamma != 1.0 {
-            // ExponentTransform 1/gamma, clamp style.
+            // ExponentTransform 1/gamma, clamp style (`GammaBasicOpCPUSSE`: `ssePower`, 0 for x <= 0).
             let e = 1.0 / self.vs.gamma.max(f32::EPSILON);
-            o = o.map(|x| x.max(0.0).powf(e));
+            o = o.map(|x| sse_power(x, e));
         }
         o
     }
@@ -591,8 +631,9 @@ impl Display {
             e = mat(&PUNCHY_M3, unfit_exp2(p));
         }
         let x = self.lut("agx_base_srgb").tetrahedral(log2_fit(e));
-        // ExponentTransform 2.4 (clamp style), then the sRGB encoding.
-        x.map(|v| srgb_encode(v.max(0.0).powf(2.4)))
+        // ExponentTransform 2.4 (clamp style, `GammaBasicOpCPUSSE`), then the sRGB encoding
+        // (`GammaMoncurveOpCPURevSSE`).
+        x.map(|v| linear_to_srgb(sse_power(v, 2.4)))
     }
 
     fn filmic(&self, c: [f32; 3]) -> [f32; 3] {
@@ -623,6 +664,59 @@ impl Display {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Inputs and the OCIO 2.5.0 default CPU processor outputs (f32 bits) of the Blender 5.2 config (PyOpenColorIO of
+    /// the Blender install, `getDefaultCPUProcessor`: OPTIMIZATION_DEFAULT with FAST_LOG_EXP_POW).
+    const OCIO_IN: [[f32; 3]; 6] = [
+        [0.17772618, 0.44725516, 0.7887783],
+        [12.078177, 12.25303, 4.266611],
+        [7.678273e-6, 10.868178, 0.019411374],
+        [-0.0099288355, -0.09741353, 0.04919855],
+        [0.17993164, 0.29980469, 0.5],
+        [0.17993164, 0.29931641, 0.49975586],
+    ];
+
+    fn assert_ocio_default(vs: ViewSettings, bits: [[u32; 3]; 6]) {
+        let d = Display::new(&vs).unwrap();
+        for (c, b) in OCIO_IN.iter().zip(bits) {
+            assert_eq!(d.apply(*c).map(f32::to_bits), b, "{vs:?} input {c:?}");
+        }
+    }
+
+    #[test]
+    fn standard_is_bit_equal_to_the_ocio_default_processor() {
+        let vs = ViewSettings { view_transform: "Standard".into(), ..Default::default() };
+        assert_ocio_default(vs, [
+            [0x3eead12e, 0x3f331186, 0x3f6693af],
+            [0x403b2467, 0x403c499b, 0x3ff02167],
+            [0x38d01897, 0x4032f050, 0x3e18b9fe],
+            [0xbe036455, 0xbfa1237d, 0x3e7baab2],
+            [0x3eec2bf4, 0x3f156adc, 0x3f3c406d],
+            [0x3eec2bf4, 0x3f154e6f, 0x3f3c35df],
+        ]);
+    }
+
+    #[cfg(feature = "embedded-luts")]
+    #[test]
+    fn agx_is_bit_equal_to_the_ocio_default_processor() {
+        assert_ocio_default(ViewSettings::default(), [
+            [0x3f04fd5c, 0x3f2672cd, 0x3f3f7109],
+            [0x3f7c900f, 0x3f7b71d5, 0x3f6edec3],
+            [0x3f58dc3b, 0x3f7bd59b, 0x3f4f7473],
+            [0x00000000, 0x3c54d290, 0x3dcc0dfb],
+            [0x3ef6be06, 0x3f13db4a, 0x3f2bee35],
+            [0x3ef6b042, 0x3f13c954, 0x3f2be945],
+        ]);
+        // Exposure 0.7, gamma 1.2.
+        assert_ocio_default(ViewSettings { exposure: 0.7, gamma: 1.2, ..Default::default() }, [
+            [0x3f2c7a46, 0x3f44bd56, 0x3f572e08],
+            [0x3f7ff818, 0x3f8000ce, 0x3f786eb6],
+            [0x3f68fb32, 0x3f8000ce, 0x3f6263fe],
+            [0x00000000, 0x3d30f1c4, 0x3e47f0bb],
+            [0x3f2465ae, 0x3f36aefa, 0x3f492dac],
+            [0x3f246158, 0x3f36a064, 0x3f4929ea],
+        ]);
+    }
 
     /// The `5.2/datafiles/colormanagement` folder of a Blender 5.2 install, from the test environment variable
     /// HCSMITH_TEST_OCIO_DIR (None: the tests that need the install files skip that part).

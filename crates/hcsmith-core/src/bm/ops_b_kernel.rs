@@ -686,11 +686,7 @@ pub fn has_op(name: &str) -> bool {
 pub fn call_dissolve_faces(bm: &mut BMesh, faces: &[u32]) -> Vec<u32> {
     let args = serde_json::json!({ "faces": crate::bm::out_elems("f", faces) });
     match crate::bm::run(bm, "dissolve_faces", &args) {
-        Ok(v) => v
-            .get("region")
-            .and_then(serde_json::Value::as_array)
-            .map(|a| a.iter().filter_map(|x| x.get("f").and_then(serde_json::Value::as_u64)).map(|x| x as u32).collect())
-            .unwrap_or_default(),
+        Ok(v) => v.get("region").map(|r| crate::bm::elems(r, "f")).unwrap_or_default(),
         Err(_) => Vec::new(),
     }
 }

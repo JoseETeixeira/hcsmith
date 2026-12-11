@@ -240,6 +240,7 @@ pub fn taa_weights(offset: [f32; 2]) -> ([f32; 9], f32) {
 // ------------------------------------------------------------------------------------------------
 
 /// Round an f32 to the nearest IEEE half value (round to nearest even), as a GPU 16-bit float target.
+/// The fixed-function blend (the TAA accumulation) rounds its sum this way.
 pub fn f16_round(v: f32) -> f32 {
     if !v.is_finite() {
         return v;
@@ -261,6 +262,25 @@ pub fn f16_round(v: f32) -> f32 {
         hi += 0x2000;
     }
     f32::from_bits(hi).copysign(v)
+}
+
+/// Convert an f32 to an IEEE half value with round toward zero (the 13 low mantissa bits are cut). The
+/// `blender -b` oracle GPU stores a clear colour and a shader output in an RGBA16F target this way: the world
+/// background, the TAA accumulation input and the TAA resolve (measured: 7/7 channel values of 3 world colours).
+pub fn f16_rtz(v: f32) -> f32 {
+    if !v.is_finite() {
+        return v;
+    }
+    let a = v.abs();
+    if a >= 65536.0 {
+        return 65504.0f32.copysign(v);
+    }
+    if a < 6.103_515_6e-5 {
+        // Subnormal halves: a step of 2^-24.
+        let q = (a as f64 * 16777216.0).trunc() / 16777216.0;
+        return (q as f32).copysign(v);
+    }
+    f32::from_bits(a.to_bits() & !0x1FFF).copysign(v)
 }
 
 /// `unit_float_to_uchar_clamp`.
@@ -1132,7 +1152,8 @@ fn render_collected(g: &Geometry, s: &Settings, cam: &Camera, st: &RenderSetting
     let band_h = (h / (threads * 4)).max(16);
     let nbands = h.div_ceil(band_h);
     let n_px = w * h;
-    let bg = Vec4::from(s.background);
+    // The RGBA16F clear of the colour target (`GPU_framebuffer_multi_clear`): round toward zero.
+    let bg = Vec4::from(s.background.map(f16_rtz));
     let mut accum = vec![Vec4::ZERO; n_px];
     let mut weight_accum = 0.0f32;
     let mut last_color: Vec<Vec4> = Vec::new();
@@ -1308,7 +1329,10 @@ fn render_collected(g: &Geometry, s: &Settings, cam: &Camera, st: &RenderSetting
                     }
                 }
                 let a = &mut accum[y * w + x];
-                let acc = acc.to_array().map(f16_round);
+                // The shader output goes into the RGBA16F target with round toward zero; the blend sum rounds to
+                // nearest. Reference: Blender on NVIDIA RTX 5080, OpenGL, driver 615.71.09. Mesa llvmpipe can be
+                // one 8-bit code different with AA on and dither 1 (docs/ported/render_workbench.md).
+                let acc = acc.to_array().map(f16_rtz);
                 *a = if first {
                     Vec4::from(acc)
                 } else {
@@ -1328,7 +1352,8 @@ fn render_collected(g: &Geometry, s: &Settings, cam: &Camera, st: &RenderSetting
                 if c[3] > 0.999 {
                     c[3] = 1.0;
                 }
-                c.map(f16_round)
+                // The resolve shader output into the RGBA16F colour target: round toward zero.
+                c.map(f16_rtz)
             })
             .collect()
     } else {
@@ -1589,6 +1614,45 @@ mod tests {
         assert_eq!(f16_round(1.0 + 3.0 / 2048.0), 1.0 + 2.0 / 1024.0);
         assert_eq!(f16_round(0.1), 0.099975586);
         assert_eq!(f16_round(-0.3), -0.30004883);
+    }
+
+    #[test]
+    fn background_is_a_half_value_rounded_toward_zero() {
+        // Blender 5.2 BLENDER_WORKBENCH render result (OPEN_EXR 32 bit) of an empty scene, 64 x 48: the world
+        // colour after the RGBA16F clear (render_aa OFF) and after the 8-sample TAA accumulation and resolve.
+        let cases: [([f32; 3], [f32; 3], [f32; 3]); 3] = [
+            ([0.18, 0.3, 0.5], [0.179931641, 0.299804688, 0.5], [0.179931641, 0.299316406, 0.499755859]),
+            ([0.050876088; 3], [0.0508728027; 3], [0.0508117676; 3]),
+            ([0.9, 0.6, 0.002], [0.899902344, 0.599609375, 0.00199890137], [0.899414062, 0.599609375, 0.00199890137]),
+        ];
+        for (world, off, aa8) in cases {
+            for (aa, expect) in [("OFF", off), ("8", aa8)] {
+                let st = RenderSettings {
+                    engine: ENGINE.into(),
+                    resolution_x: 8,
+                    resolution_y: 6,
+                    extra: serde_json::json!({"world": {"color": world}, "workbench": {"render_aa": aa}}),
+                    ..Default::default()
+                };
+                let img = render_engine(&Scene::default(), &Camera::default(), &st).unwrap();
+                for px in &img.px {
+                    for k in 0..3 {
+                        assert_eq!(px[k], expect[k], "world {world:?} render_aa {aa} channel {k}");
+                    }
+                    assert_eq!(px[3], 1.0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn f16_round_toward_zero() {
+        assert_eq!(f16_rtz(0.18), 0.179931641);
+        assert_eq!(f16_rtz(-0.6), -0.599609375);
+        assert_eq!(f16_rtz(0.002), 0.00199890137);
+        assert_eq!(f16_rtz(1.0), 1.0);
+        assert_eq!(f16_rtz(1e-6), 9.536743e-7); // subnormal half: 16 x 2^-24
+        assert_eq!(f16_rtz(1e9), 65504.0);
     }
 
     #[test]

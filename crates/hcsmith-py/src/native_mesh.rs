@@ -38,6 +38,17 @@ impl MeshData {
     fn view<R>(&self, f: impl FnOnce(&TopoMesh) -> R) -> R {
         f(&self.slot.borrow().mesh)
     }
+    /// The data of `t` in this mesh; the name and the material slots stay (`from_pydata([], [], [])`,
+    /// then `append_raw` of `t`). On an error the mesh does not change.
+    pub fn replace_keep_slots(&self, t: &TopoMesh) -> hcsmith_core::Result<()> {
+        self.edit(|m| {
+            let mut new = TopoMesh::from_pydata(&m.name, &[], &[], &[])?;
+            new.materials = std::mem::take(&mut m.materials);
+            new.append_raw(t);
+            *m = new;
+            Ok(())
+        })
+    }
 }
 
 fn flat3(v: &[[f32; 3]]) -> Vec<f32> {
@@ -498,7 +509,8 @@ impl MeshData {
     }
     /// Run an op of the native bmesh op table (`hcsmith_core::bm`) on this mesh: the mesh goes into a
     /// new `BMesh` (slot = index), the op runs, and the mesh is written back in slot order.
-    /// `args_json` and the result use the element encoding of `hcsmith_core::bm` ({"v"|"e"|"l"|"f": slot}).
+    /// `args_json` and the result use the element encoding of `hcsmith_core::bm` ({"v"|"e"|"l"|"f": slot};
+    /// element lists and maps of the result are packed: `out_elems`, `out_map`).
     fn bmesh_op(&self, name: &str, args_json: &str) -> PyResult<String> {
         let args: serde_json::Value = serde_json::from_str(args_json).map_err(|e| PyValueError::new_err(format!("bmesh_op({name}): {e}")))?;
         if !hcsmith_core::bm::names().contains(&name) {

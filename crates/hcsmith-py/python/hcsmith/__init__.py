@@ -1307,6 +1307,8 @@ class Object:
     def data(self, me):
         self._s._d.set_node_mesh(self._uid, None if me is None else me._d)
         if me is not None:
+            _forget_new_mesh(self._s, me)  # a scene mesh now
+        if me is not None:
             me._scene = self._s
 
     @property
@@ -1635,6 +1637,7 @@ class ObjectList:
         uid = self._s._d.new_object(name, None if object_data is None else object_data._d)
         if object_data is not None:
             object_data._scene = self._s
+            _forget_new_mesh(self._s, object_data)  # a scene mesh now: MeshList.new reads its name there
         self._s._unlinked.add(uid)
         # A new Blender object has rotation_mode 'XYZ' (a loaded glTF node has 'QUATERNION').
         self._s._rot(uid)["mode"] = "XYZ"
@@ -1644,6 +1647,11 @@ class ObjectList:
         self._s._d.remove_objects([ob._uid])
         self._s._unlinked.discard(ob._uid)
         _collection.forget_object(self._s, ob._uid)
+
+
+def _forget_new_mesh(scene, me):
+    """Take ``me`` out of the unlinked new meshes of ``scene`` (MeshList.new name rule)."""
+    scene._new_meshes[:] = [m for m in scene._new_meshes if m != me]
 
 
 class MeshList:
@@ -1670,10 +1678,17 @@ class MeshList:
         return Mesh(self._s._d.mesh_at(k), self._s)
 
     def new(self, name):
-        return Mesh(_n.MeshData(name), self._s)
+        """A new mesh; a used name (of a scene mesh or of a new mesh that no object uses yet) gets ``.001``,
+        ``.002`` ... (the Blender name rule; as in Blender, the name stays used until ``remove``)."""
+        from ._armature import _unique
+        used = {m.name for m in self} | {m.name for m in self._s._new_meshes}
+        me = Mesh(_n.MeshData(_unique(used, name)), self._s)
+        self._s._new_meshes.append(me)
+        return me
 
     def remove(self, me, do_unlink=True):
-        """Removes a mesh that no object uses (a copy: nothing to do)."""
+        """Removes a mesh: its name is free again; objects that use it get no data (``do_unlink``)."""
+        _forget_new_mesh(self._s, me)
         for ob in self._s.objects:
             if ob.type == "MESH" and ob.data == me:
                 if do_unlink:
@@ -1738,6 +1753,7 @@ class Scene:
         self._selected = set()
         self._hidden = set()
         self._unlinked = set()  # objects that are not in the scene collection
+        self._new_meshes = []  # meshes of data.meshes.new that no object uses (MeshList.new name rule)
         self._cols = []  # bpy.data.collections (records, creation order)
         self._root_children = []  # collections linked to the scene collection
         self.active_object = None
@@ -2096,6 +2112,9 @@ from . import _collection  # noqa: E402  (lead file: bpy.data.collections)
 from ._collection import Collection  # noqa: E402,F401
 from . import _modstack  # noqa: E402  (lead file)
 from ._modstack import Modifier, ObjectModifiers  # noqa: E402,F401
+# Mesh primitive operators (M7.2): hcsmith.ops.mesh.primitive_*_add.
+from . import _primitives  # noqa: E402  (registers hcsmith.ops.mesh)
+from . import _units  # noqa: E402,F401  (M7.2: Scene.unit_settings)
 
 
 def spec():
@@ -2158,6 +2177,11 @@ def spec():
                                          ("Quaternion", math.Quaternion), ("Euler", math.Euler),
                                          ("Color", math.Color), ("kdtree.KDTree", math.kdtree.KDTree),
                                          ("bvhtree.BVHTree", math.bvhtree.BVHTree)])
+    out.append("Vector, Matrix, Quaternion, Euler and Color export a read-only float32 buffer "
+               "(``numpy.asarray(v)`` gives float32, as in Blender; a Matrix is in column order, as Blender). "
+               "The buffer is a copy at export time, and a writable request raises BufferError; Blender "
+               "exports a view of the live values, writable on request when not frozen.")
+    out.append("")
     out.append("## hcsmith.math.geometry")
     out.append("")
     for name in sorted(dir(math.geometry)):
@@ -2193,6 +2217,8 @@ def spec():
     out.append("## hcsmith.ops")
     out.append("")
     out.append("Each op of `hcsmith spec` is a function `hcsmith.ops.<name>(scene=None, **params)`.")
+    out.append("- `hcsmith.ops.mesh`: `%s` (bpy shape: Blender vertex order, UVs and names; the new object is "
+               "selected and active)." % "`, `".join(n for n in sorted(dir(_primitives._MeshOps)) if n.startswith("primitive_")))
     out.append("")
     for name in sorted(ops._specs):
         s = ops._specs[name]

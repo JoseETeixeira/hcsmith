@@ -397,6 +397,7 @@ dependencies = [
  "flate2",
  "glam",
  "hcsmith-core",
+ "hcsmith-image",
  "image",
  "serde_json",
 ]

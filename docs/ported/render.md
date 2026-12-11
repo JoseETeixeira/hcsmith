@@ -27,12 +27,15 @@ Both are ported into GPL-3.0-or-later hcsmith. Rust crate: `crates/hcsmith-rende
 
 | OCIO file | Function | Rust path |
 |---|---|---|
-| `ops/log/LogOpCPU.cpp` | `L2V_ApplyRGBA` (log2 with the FLT_MIN floor) | `CRATE/src/agx.rs` `log2_fit` |
+| `ops/log/LogOpCPU.cpp` | `LogRendererSSE` (log2 with the FLT_MIN floor), `AntiLogRendererSSE` | `CRATE/src/agx.rs` `log2_fit`, `unfit_exp2` |
 | `ops/lut3d/Lut3DOpCPU.cpp` | `Lut3DTetrahedralRenderer::apply` | `CRATE/src/agx.rs` `Lut::tetrahedral` |
 | `ops/lut1d/Lut1DOpCPU.cpp` | `Lut1DRenderer::apply` (linear) and the inverse | `CRATE/src/agx.rs` `Lut::linear`, `Lut::linear_inverse` |
-| `ops/gamma/GammaOpCPU.cpp` | `GammaMoncurveOpCPURevFwd`, `GammaBasicOpCPU` (clamp) | `CRATE/src/agx.rs` `moncurve`, `srgb_encode`, `srgb_decode` |
-| `ops/cdl/CDLOpCPU.cpp` | power, no clamp | `CRATE/src/agx.rs` `punchy` |
+| `ops/gamma/GammaOpCPU.cpp` | `GammaMoncurveOpCPUFwdSSE`, `GammaMoncurveOpCPURevSSE`, `GammaBasicOpCPUSSE` (clamp) | `crates/hcsmith-image/src/color.rs` `srgb_to_linear`, `linear_to_srgb`, `sse_power` (used by `CRATE/src/agx.rs` `Display`) |
+| `ops/cdl/CDLOpCPU.cpp` | `CDLRendererFwdSSE` (power, no clamp; saturation) | `CRATE/src/agx.rs` `punchy` |
+| `SSE.h` | `sseLog2`, `sseExp2`, `ssePower` (OPTIMIZATION_FAST_LOG_EXP_POW, part of OPTIMIZATION_DEFAULT) | `crates/hcsmith-image/src/color.rs` `sse_log2`, `sse_exp2`, `sse_power` |
 | `ops/gradingtone/GradingTone.cpp`, `GradingToneOpCPU.cpp` | `ComputeHSFwd` (shadows, log style) | `CRATE/src/agx.rs` `shadow_zone`, `hs_fwd` |
+| `ops/gradingprimary/GradingPrimaryOpCPU.cpp` | `GradingPrimaryLogFwdOpCPU` (contrast, saturation) | `CRATE/src/agx.rs` `grading_primary_log` |
+| `ops/gamma/GammaOpUtils.cpp` | MonCurve renderer parameters (`ExponentWithLinearTransform`) | `crates/hcsmith-image/src/color.rs` `params_fwd`, `params_rev`, `mon_fwd`, `mon_rev`; `CRATE/src/agx.rs` `moncurve` (break-point constants only) |
 
 ## Data
 

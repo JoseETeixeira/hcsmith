@@ -63,6 +63,38 @@ pub struct ImportCache {
     pub objects: Vec<(u64, [[f32; 3]; 3])>,
 }
 
+/// Local matrix of a node JSON object (glTF space). One pass over the keys of the node, not one map lookup
+/// for each of matrix, translation, rotation and scale.
+fn node_local_of(n: &Value) -> DMat4 {
+    let (mut mat, mut tr, mut rot, mut sc) = (None, None, None, None);
+    for (k, v) in n.as_object().into_iter().flatten() {
+        match k.as_str() {
+            "matrix" => mat = Some(v),
+            "translation" => tr = Some(v),
+            "rotation" => rot = Some(v),
+            "scale" => sc = Some(v),
+            _ => {}
+        }
+    }
+    if let Some(m) = mat.and_then(|v| v.as_array()) {
+        let mut a = [0.0f64; 16];
+        for (k, x) in m.iter().enumerate().take(16) {
+            a[k] = x.as_f64().unwrap_or(0.0);
+        }
+        return DMat4::from_cols_array(&a);
+    }
+    let v3 = |x: Option<&Value>, d: DVec3| -> DVec3 {
+        x.and_then(|v| v.as_array()).map(|a| DVec3::new(a[0].as_f64().unwrap_or(0.0), a[1].as_f64().unwrap_or(0.0), a[2].as_f64().unwrap_or(0.0))).unwrap_or(d)
+    };
+    let t = v3(tr, DVec3::ZERO);
+    let s = v3(sc, DVec3::ONE);
+    let r = rot
+        .and_then(|v| v.as_array())
+        .map(|a| DQuat::from_xyzw(a[0].as_f64().unwrap_or(0.0), a[1].as_f64().unwrap_or(0.0), a[2].as_f64().unwrap_or(0.0), a[3].as_f64().unwrap_or(1.0)))
+        .unwrap_or(DQuat::IDENTITY);
+    DMat4::from_scale_rotation_translation(s, r, t)
+}
+
 fn arr<'a>(doc: &'a Value, key: &str) -> &'a [Value] {
     doc.get(key).and_then(|v| v.as_array()).map(|v| v.as_slice()).unwrap_or(&[])
 }
@@ -183,25 +215,7 @@ impl Scene {
 
     /// Local matrix of a node (glTF space).
     pub fn node_local(&self, i: usize) -> DMat4 {
-        let n = &self.nodes()[i];
-        if let Some(m) = n.get("matrix").and_then(|v| v.as_array()) {
-            let mut a = [0.0f64; 16];
-            for (k, x) in m.iter().enumerate().take(16) {
-                a[k] = x.as_f64().unwrap_or(0.0);
-            }
-            return DMat4::from_cols_array(&a);
-        }
-        let v3 = |k: &str, d: DVec3| -> DVec3 {
-            n.get(k).and_then(|v| v.as_array()).map(|a| DVec3::new(a[0].as_f64().unwrap_or(0.0), a[1].as_f64().unwrap_or(0.0), a[2].as_f64().unwrap_or(0.0))).unwrap_or(d)
-        };
-        let t = v3("translation", DVec3::ZERO);
-        let s = v3("scale", DVec3::ONE);
-        let r = n
-            .get("rotation")
-            .and_then(|v| v.as_array())
-            .map(|a| DQuat::from_xyzw(a[0].as_f64().unwrap_or(0.0), a[1].as_f64().unwrap_or(0.0), a[2].as_f64().unwrap_or(0.0), a[3].as_f64().unwrap_or(1.0)))
-            .unwrap_or(DQuat::IDENTITY);
-        DMat4::from_scale_rotation_translation(s, r, t)
+        node_local_of(&self.nodes()[i])
     }
 
     /// Parent of each node (None for roots).
@@ -222,22 +236,23 @@ impl Scene {
 
     /// World matrices of all nodes (glTF space).
     pub fn world_matrices(&self) -> Vec<DMat4> {
-        let n = self.nodes().len();
+        let nodes = self.nodes();
+        let n = nodes.len();
         let parents = self.parents();
         let mut w: Vec<Option<DMat4>> = vec![None; n];
-        fn get(i: usize, s: &Scene, parents: &[Option<usize>], w: &mut Vec<Option<DMat4>>, depth: usize) -> DMat4 {
+        fn get(i: usize, nodes: &[Value], parents: &[Option<usize>], w: &mut Vec<Option<DMat4>>, depth: usize) -> DMat4 {
             if let Some(m) = w[i] {
                 return m;
             }
-            let local = s.node_local(i);
+            let local = node_local_of(&nodes[i]);
             let m = match parents[i] {
-                Some(p) if depth < 1000 => get(p, s, parents, w, depth + 1) * local,
+                Some(p) if depth < 1000 => get(p, nodes, parents, w, depth + 1) * local,
                 _ => local,
             };
             w[i] = Some(m);
             m
         }
-        (0..n).map(|i| get(i, self, &parents, &mut w, 0)).collect()
+        (0..n).map(|i| get(i, nodes, &parents, &mut w, 0)).collect()
     }
 
     /// Nodes that the active scene shows (all descendants of its root nodes). When the file has no
@@ -256,12 +271,13 @@ impl Scene {
         }
         let mut vis = vec![false; n];
         let mut stack = roots;
+        let nodes = self.nodes();
         while let Some(i) = stack.pop() {
             if i >= n || vis[i] {
                 continue;
             }
             vis[i] = true;
-            for c in self.nodes()[i].get("children").and_then(|v| v.as_array()).into_iter().flatten() {
+            for c in nodes[i].get("children").and_then(|v| v.as_array()).into_iter().flatten() {
                 if let Some(c) = c.as_u64() {
                     stack.push(c as usize);
                 }
@@ -370,10 +386,45 @@ impl Scene {
         self.nodes().iter().filter(|n| n.get("mesh").and_then(|v| v.as_u64()) == Some(mesh as u64)).count()
     }
 
+    /// `mesh_users` of each mesh (index = mesh), from one pass over the nodes. For a loop over many
+    /// objects with `make_mesh_unique_counted`. A node mesh index out of range (invalid file) is counted
+    /// too, up to the largest index that a copy can take (one new mesh for each node at most): the vector
+    /// is then longer than the mesh list, so a copy that takes that index is shared with the node, as
+    /// `mesh_users` gives it. A larger index is not counted (it must not set the size of the vector).
+    pub fn mesh_user_counts(&self) -> Vec<usize> {
+        let mut users = vec![0; self.meshes().len()];
+        let limit = self.meshes().len() + self.nodes().len();
+        for m in self.nodes().iter().filter_map(|n| n.get("mesh").and_then(|v| v.as_u64())) {
+            let Ok(m) = usize::try_from(m) else { continue };
+            if m >= limit {
+                continue;
+            }
+            if m >= users.len() {
+                users.resize(m + 1, 0);
+            }
+            users[m] += 1;
+        }
+        users
+    }
+
     /// Make the mesh of a node private (copy it when other nodes share it). Returns the mesh index.
+    /// Error if the node refers to a mesh that does not exist.
     pub fn make_mesh_unique(&mut self, node: usize) -> Result<usize> {
+        let mut users = self.mesh_user_counts();
+        self.make_mesh_unique_counted(node, &mut users)
+    }
+
+    /// `make_mesh_unique` with the counts of `mesh_user_counts`, which this call keeps current. A loop
+    /// over many objects reads the counts once, not one node walk for each object (quadratic). The
+    /// counts must be current: between the calls, no other change may add, remove or reassign a mesh.
+    /// Error if the node refers to a mesh that does not exist.
+    pub fn make_mesh_unique_counted(&mut self, node: usize, users: &mut Vec<usize>) -> Result<usize> {
+        debug_assert!(users.len() >= self.meshes().len(), "mesh user counts are not current");
         let m = self.node_mesh(node).ok_or_else(|| Error::msg(format!("node '{}' has no mesh", self.node_name(node))))?;
-        if self.mesh_users(m) <= 1 {
+        if m >= self.meshes().len() {
+            return Err(Error::msg(format!("node '{}' refers to mesh {m}, which does not exist", self.node_name(node))));
+        }
+        if users[m] <= 1 {
             return Ok(m);
         }
         let copy = self.meshes()[m].clone();
@@ -381,6 +432,12 @@ impl Scene {
         meshes.push(copy);
         let nm = meshes.len() - 1;
         self.array_mut("nodes")[node]["mesh"] = json!(nm);
+        users[m] -= 1;
+        // A node that already refers to the index `nm` (invalid file) shares the new mesh with this node.
+        match users.get_mut(nm) {
+            Some(u) => *u += 1,
+            None => users.push(1),
+        }
         Ok(nm)
     }
 

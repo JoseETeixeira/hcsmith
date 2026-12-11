@@ -82,7 +82,7 @@ fn load_trs_of(node: &Value) -> Value {
     Value::Object(o)
 }
 
-/// The export options of the in-memory glTF document (`run_op`, `remove_objects`, `flush_meshes`):
+/// The export options of the in-memory glTF document (`run_op`, `flush_meshes`):
 /// all colour layers stay, so an op and a later mesh import see them.
 const MEM_EXPORT: ExportOptions = ExportOptions { normals: true, texcoords: true, colors: true, morph: true, morph_normal: true, all_colors: true };
 
@@ -764,10 +764,11 @@ impl SceneData {
         }
         Ok(u)
     }
-    /// Remove objects (their children go to the parent). Meshes with no user go away.
+    /// Remove objects (their children go to the parent). Meshes with no user go away. A changed
+    /// Python mesh is not written here: its slot keeps the data under its uid (`stamp`), and the
+    /// next flush writes it if a node still uses it.
     fn remove_objects(&mut self, uids: Vec<u64>) -> PyResult<()> {
         let idx: Vec<usize> = uids.iter().map(|&u| self.node_index(u)).collect::<PyResult<_>>()?;
-        self.flush(&MEM_EXPORT)?;
         self.stamp();
         let r = self.ctx.scene.remove_nodes(&idx).map_err(rt);
         self.ctx.scene.drop_unused_meshes();

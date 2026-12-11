@@ -5,7 +5,7 @@
 //! Each op is a port of the Blender 5.2 operator (bmesh/operators/bmo_*.cc) on `BMesh`.
 
 use super::mesh::*;
-use super::{arg_bool, arg_f32, arg_str, elems, geom, out_elems, out_map, BmOp};
+use super::{arg_bool, arg_f32, arg_str, elems, geom, map_pairs, out_elems, out_map, BmOp};
 use crate::kdtree::KdTree;
 use crate::topomesh::{is_quad_flip_v3, normalize3, polyfill_beautify, rotate_beauty_area_v3, safe_acos_approx};
 use serde_json::{json, Value};
@@ -51,14 +51,38 @@ pub fn exec<R>(bm: &mut BMesh, flags: u32, f: impl FnOnce(&mut BMesh) -> R) -> R
 /// (`bm_vert_calc_normals_impl`); the face indices are made valid
 /// (`BM_mesh_elem_index_ensure(bm, BM_FACE)`).
 pub fn normals_update(bm: &mut BMesh) {
-    for f in bm.faces() {
-        bm.face_normal_update(f);
+    // Each face normal depends only on the face, and each vertex normal only on the face normals,
+    // so the threads give the same values as one loop (Blender also runs these loops in parallel).
+    let faces = bm.faces();
+    let fno = par_map(&faces, |&f| bm.face_calc_normal(f));
+    for (&f, no) in faces.iter().zip(fno) {
+        bm.f[f].no = no;
     }
     bm.index_ensure(DIRTY_FACE);
-    for v in bm.verts() {
-        let n = vert_calc_normal(bm, v);
-        bm.v[v].no = n;
+    let verts = bm.verts();
+    let vno = par_map(&verts, |&v| vert_calc_normal(bm, v));
+    for (&v, no) in verts.iter().zip(vno) {
+        bm.v[v].no = no;
     }
+}
+
+/// `f` of each item, in item order. Large inputs run on up to 8 threads, in one chunk for each
+/// thread.
+fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    const SERIAL_BELOW: usize = 50_000;
+    if items.len() < SERIAL_BELOW {
+        return items.iter().map(f).collect();
+    }
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+    let f = &f;
+    std::thread::scope(|sc| {
+        let parts: Vec<_> = items.chunks(items.len().div_ceil(threads)).map(|c| sc.spawn(move || c.iter().map(f).collect::<Vec<R>>())).collect();
+        let mut out = Vec::with_capacity(items.len());
+        for h in parts {
+            out.extend(h.join().expect("normals thread"));
+        }
+        out
+    })
 }
 
 fn sub3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -425,29 +449,58 @@ fn find_doubles_connected(bm: &BMesh, verts: &[u32], dist: f32, has_keep_vert: b
     }
 }
 
+/// The weld target of each vertex slot (`NIL`: the vertex stays): the target map as a table, so
+/// that a lookup is an index and not a hash.
+struct WeldTargets(Vec<u32>);
+
+impl WeldTargets {
+    fn new(bm: &BMesh, map: &HashMap<u32, u32>) -> WeldTargets {
+        let mut t = vec![NIL; bm.v.capacity()];
+        for (&v, &v_dst) in map {
+            if let Some(x) = t.get_mut(v as usize) {
+                *x = v_dst;
+            }
+        }
+        WeldTargets(t)
+    }
+    fn get(&self, v: u32) -> Option<u32> {
+        self.0.get(v as usize).copied().filter(|&t| t != NIL)
+    }
+    /// The target of a vertex with `ELE_DEL` (each vertex with `ELE_DEL` has a target).
+    fn of_del(&self, v: u32) -> u32 {
+        self.0[v as usize]
+    }
+}
+
 /// `remdoubles_splitface`.
-fn remdoubles_splitface(bm: &mut BMesh, f: u32, map: &HashMap<u32, u32>) {
+fn remdoubles_splitface(bm: &mut BMesh, f: u32, targets: &WeldTargets) {
     let mut split = None;
-    for l in bm.face_loops(f) {
-        if let Some(&v_tar) = map.get(&bm.l[l].v) {
+    let l_first = bm.f[f].l_first;
+    let mut l = l_first;
+    loop {
+        if let Some(v_tar) = targets.get(bm.l[l].v) {
             let l_tar = bm.face_vert_share_loop(f, v_tar);
             if l_tar != NIL && l_tar != l && !bm.loop_is_adjacent(l_tar, l) {
                 split = Some((l, l_tar));
                 break;
             }
         }
+        l = bm.l[l].next;
+        if l == l_first {
+            break;
+        }
     }
     if let Some((l_double, l_tar)) = split {
         let (f_new, _) = bm.face_split(f, l_double, l_tar, None, false);
-        remdoubles_splitface(bm, f, map);
+        remdoubles_splitface(bm, f, targets);
         if f_new != NIL {
-            remdoubles_splitface(bm, f_new, map);
+            remdoubles_splitface(bm, f_new, targets);
         }
     }
 }
 
 /// `remdoubles_createface`: (face, created).
-fn remdoubles_createface(bm: &mut BMesh, f: u32, map: &HashMap<u32, u32>) -> (u32, bool) {
+fn remdoubles_createface(bm: &mut BMesh, f: u32, targets: &WeldTargets) -> (u32, bool) {
     let n = bm.f[f].len as usize;
     let mut edges: Vec<u32> = Vec::with_capacity(n);
     let mut loops: Vec<u32> = Vec::with_capacity(n);
@@ -455,7 +508,7 @@ fn remdoubles_createface(bm: &mut BMesh, f: u32, map: &HashMap<u32, u32>) -> (u3
     let map_init = |bm: &BMesh, l: u32| -> (u32, bool) {
         let v = bm.l[l].v;
         let is_del = bm.vo_test(v, ELE_DEL);
-        (if is_del { map[&v] } else { v }, is_del)
+        (if is_del { targets.of_del(v) } else { v }, is_del)
     };
     let l_first = bm.f[f].l_first;
     let mut l_curr = l_first;
@@ -509,11 +562,12 @@ fn remdoubles_createface(bm: &mut BMesh, f: u32, map: &HashMap<u32, u32>) -> (u3
 /// `bmo_weld_verts_exec` (no selection history in hcsmith). `map`: vertex -> target.
 pub fn weld_verts_exec(bm: &mut BMesh, map: &HashMap<u32, u32>, use_centroid: bool, average_vert_data: bool) {
     let average_vert_data = average_vert_data || use_centroid;
+    let targets = WeldTargets::new(bm, map);
     // Clusters by survivor, keys in first-insert order.
     let mut keys: Vec<u32> = Vec::new();
     let mut clusters: HashMap<u32, Vec<u32>> = HashMap::new();
     for v in bm.verts() {
-        let Some(&v_dst) = map.get(&v) else { continue };
+        let Some(v_dst) = targets.get(v) else { continue };
         bm.vo_enable(v, ELE_DEL);
         vflag_merge_ex(bm, v, v_dst, HIDDEN);
         if average_vert_data && v_dst != v {
@@ -549,7 +603,7 @@ pub fn weld_verts_exec(bm: &mut BMesh, map: &HashMap<u32, u32>, use_centroid: bo
     // Faces that get their own corners merged: split them.
     let mut it = bm.iter_f();
     while let Some(f) = bm.step_f(&mut it) {
-        remdoubles_splitface(bm, f, map);
+        remdoubles_splitface(bm, f, &targets);
     }
     // Edges.
     let mut it = bm.iter_e();
@@ -559,10 +613,10 @@ pub fn weld_verts_exec(bm: &mut BMesh, map: &HashMap<u32, u32>, use_centroid: bo
         let d2 = bm.vo_test(v2, ELE_DEL);
         if d1 || d2 {
             if d1 {
-                v1 = map[&v1];
+                v1 = targets.of_del(v1);
             }
             if d2 {
-                v2 = map[&v2];
+                v2 = targets.of_del(v2);
             }
             if v1 == v2 {
                 bm.eo_enable(e, EDGE_COL);
@@ -581,18 +635,24 @@ pub fn weld_verts_exec(bm: &mut BMesh, map: &HashMap<u32, u32>, use_centroid: bo
     while let Some(f) = bm.step_f(&mut it) {
         let mut vert_delete = false;
         let mut edge_collapse = 0u32;
-        for l in bm.face_loops(f) {
+        let l_first = bm.f[f].l_first;
+        let mut l = l_first;
+        loop {
             if bm.vo_test(bm.l[l].v, ELE_DEL) {
                 vert_delete = true;
             }
             if bm.eo_test(bm.l[l].e, EDGE_COL) {
                 edge_collapse += 1;
             }
+            l = bm.l[l].next;
+            if l == l_first {
+                break;
+            }
         }
         if vert_delete {
             bm.fo_enable(f, ELE_DEL);
             if bm.f[f].len - edge_collapse >= 3 {
-                let (f_new, created) = remdoubles_createface(bm, f, map);
+                let (f_new, created) = remdoubles_createface(bm, f, &targets);
                 if f_new != NIL {
                     if created {
                         bm.face_swap_data(f_new, f);
@@ -648,26 +708,16 @@ fn op_find_doubles(bm: &mut BMesh, args: &Value) -> Result<Value, String> {
     Ok(json!({ "targetmap": out_map("v", "v", &pairs) }))
 }
 
-/// `targetmap` as a list of `[{"v": a}, {"v": b}]` pairs (or a JSON object `{"a": {"v": b}}`).
-fn arg_targetmap(bm: &BMesh, args: &Value) -> HashMap<u32, u32> {
-    let mut map = HashMap::new();
-    let tm = args.get("targetmap");
-    let tm = tm.and_then(|t| t.get("__map__")).or(tm);
-    if let Some(a) = tm.and_then(Value::as_array) {
-        for p in a {
-            let (Some(x), Some(y)) = (p.get(0), p.get(1)) else { continue };
-            let (Some(x), Some(y)) = (x.get("v").and_then(Value::as_u64), y.get("v").and_then(Value::as_u64)) else { continue };
-            let (x, y) = (x as u32, y as u32);
-            if bm.v.is_used(x) && bm.v.is_used(y) {
-                map.insert(x, y);
-            }
-        }
-    }
-    map
+/// `targetmap`: the packed `find_doubles` result, `{"__map__": [[{"v": a}, {"v": b}], ...]}` or a
+/// list of such pairs (`map_pairs`). Pairs with a free vertex slot are skipped.
+fn arg_targetmap(bm: &BMesh, args: &Value) -> Result<HashMap<u32, u32>, String> {
+    let Some(tm) = args.get("targetmap") else { return Ok(HashMap::new()) };
+    let pairs = map_pairs(tm, "v", "v").map_err(|e| format!("targetmap: {e}"))?;
+    Ok(pairs.into_iter().filter(|&(x, y)| bm.v.is_used(x) && bm.v.is_used(y)).collect())
 }
 
 fn op_weld_verts(bm: &mut BMesh, args: &Value) -> Result<Value, String> {
-    let map = arg_targetmap(bm, args);
+    let map = arg_targetmap(bm, args)?;
     weld_verts(bm, &map, arg_bool(args, "use_centroid", false), arg_bool(args, "average_vert_data", false));
     Ok(json!({}))
 }
@@ -1307,7 +1357,7 @@ pub fn pointmerge(bm: &mut BMesh, verts: &[u32], merge_co: [f32; 3], vert_target
 fn op_pointmerge(bm: &mut BMesh, args: &Value) -> Result<Value, String> {
     let verts = arg_verts(bm, args, "verts");
     let co = super::arg_vec3(args, "merge_co").unwrap_or([0.0; 3]);
-    let vt = args.get("vert_target").and_then(|x| if x.is_array() { elems(x, "v").first().copied() } else { x.get("v").and_then(Value::as_u64).map(|i| i as u32) }).filter(|&v| bm.v.is_used(v));
+    let vt = args.get("vert_target").and_then(|x| elems(x, "v").first().copied().or_else(|| x.get("v").and_then(Value::as_u64).map(|i| i as u32))).filter(|&v| bm.v.is_used(v));
     pointmerge(bm, &verts, co, vt);
     Ok(json!({}))
 }

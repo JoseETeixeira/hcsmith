@@ -7,6 +7,7 @@ description = "hcsmith render: PBR raster engine (EEVEE-like), scene lights, col
 
 [dependencies]
 hcsmith-core.workspace = true
+hcsmith-image = { path = "../hcsmith-image" }
 serde_json.workspace = true
 glam.workspace = true
 flate2 = "1"

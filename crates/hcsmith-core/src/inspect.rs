@@ -145,7 +145,13 @@ pub fn analyze_tris(pos: &[DVec3], tris: &[[u32; 3]], weld: f64, self_intersecti
 
 /// World-space Z-up triangle soup of one object (all triangle primitives joined).
 pub fn object_world_tris(scene: &Scene, node: usize) -> Result<(Vec<DVec3>, Vec<[u32; 3]>)> {
-    let world = scene.world_matrices()[node];
+    object_world_tris_at(scene, node, scene.world_matrices()[node])
+}
+
+/// `object_world_tris` with the world matrix of the node (glTF space) given. A loop over many objects
+/// reads `Scene::world_matrices` once and calls this; `object_world_tris` reads all world matrices for
+/// each call.
+pub fn object_world_tris_at(scene: &Scene, node: usize, world: glam::DMat4) -> Result<(Vec<DVec3>, Vec<[u32; 3]>)> {
     let mut pos = Vec::new();
     let mut tris = Vec::new();
     if let Some(m) = scene.node_mesh(node) {

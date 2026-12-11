@@ -672,9 +672,7 @@ pub fn op_mod_datatransfer(bm: &mut crate::bm::BMesh, args: &serde_json::Value) 
     let mut m = bm.to_topo();
     let (changed, err) = transfer_loops(&mut m, &src, &st);
     if changed {
-        let mut nb = crate::bm::BMesh::new(bm.use_toolflags);
-        nb.from_topo(&m);
-        *bm = nb;
+        bm.replace_topo(&m);
     }
     Ok(serde_json::json!({"changed": changed, "error": err}))
 }

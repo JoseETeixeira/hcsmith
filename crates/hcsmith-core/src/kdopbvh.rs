@@ -6,7 +6,11 @@
 //! because mathutils and the mesh code use them.
 
 const FLT_EPSILON: f32 = 1.192_092_9e-7;
+/// The largest `tree_type` (as Blender).
 const MAX_TREETYPE: usize = 32;
+/// The hcsmith callers use 2, 4 and 8: a node keeps up to 8 children in place, so the tree
+/// searches stay in the CPU cache. A wider tree keeps its children in `KdopBvh::wide`.
+const COMPACT_TREETYPE: usize = 8;
 
 /// The 13 k-DOP axes of Blender.
 const KDOP_AXES: [[f32; 3]; 13] = [
@@ -46,17 +50,32 @@ fn dot(a: &[f32; 3], b: &[f32; 3]) -> f32 {
 }
 
 #[derive(Clone)]
+// repr(C): index, node_num, main_axis and children stay together before bv (the fields that the
+// traversal reads first); measured with the find_nearest bench.
+#[repr(C)]
 struct Node {
-    bv: [f32; 26],
     index: i32,
-    children: [usize; MAX_TREETYPE],
-    node_num: usize,
-    main_axis: usize,
+    node_num: u8,
+    main_axis: u8,
+    /// The children (unused in a tree wider than `COMPACT_TREETYPE`: see `KdopBvh::wide`).
+    children: [u32; COMPACT_TREETYPE],
+    bv: [f32; 26],
+}
+
+fn node_u32(i: usize) -> u32 {
+    u32::try_from(i).expect("KdopBvh: node index above u32::MAX")
+}
+
+impl Node {
+    #[inline]
+    fn axis(&self) -> usize {
+        self.main_axis as usize
+    }
 }
 
 impl Default for Node {
     fn default() -> Self {
-        Node { bv: [0.0; 26], index: 0, children: [0; MAX_TREETYPE], node_num: 0, main_axis: 0 }
+        Node { index: 0, node_num: 0, main_axis: 0, children: [0; COMPACT_TREETYPE], bv: [0.0; 26] }
     }
 }
 
@@ -73,6 +92,9 @@ pub struct KdopBvh {
     start_axis: usize,
     stop_axis: usize,
     tree_type: usize,
+    /// When `tree_type` is more than `COMPACT_TREETYPE`: the children of the branches, `tree_type` slots
+    /// for each branch in the order of `arr` (set by `balance`). Else empty.
+    wide: Vec<u32>,
 }
 
 /// Result of a nearest search (Blender `BVHTreeNearest`).
@@ -130,8 +152,9 @@ impl BuildHelper {
 
 impl KdopBvh {
     /// `BLI_bvhtree_new(maxsize, epsilon, tree_type, axis)`. `axis` is 6 or 8.
+    /// `tree_type` is 2 to 32 (as Blender; another value panics).
     pub fn new(maxsize: usize, epsilon: f32, tree_type: usize, axis: usize) -> KdopBvh {
-        assert!((2..=MAX_TREETYPE).contains(&tree_type));
+        assert!((2..=MAX_TREETYPE).contains(&tree_type), "KdopBvh::new: tree_type {tree_type} is not 2 to {MAX_TREETYPE}");
         let (start_axis, stop_axis) = match axis {
             26 => (0, 13),
             18 => (7, 13),
@@ -149,6 +172,44 @@ impl KdopBvh {
             start_axis,
             stop_axis,
             tree_type,
+            wide: Vec::new(),
+        }
+    }
+
+    #[inline]
+    fn is_wide(&self) -> bool {
+        self.tree_type > COMPACT_TREETYPE
+    }
+
+    /// The children of the branch `node` in order. `WIDE` is `self.is_wide()`: the nearest searches (the
+    /// most frequent calls) select it once, so their node loop has no branch for the storage.
+    #[inline]
+    fn kid_slice<const WIDE: bool>(&self, node: usize) -> &[u32] {
+        debug_assert_eq!(WIDE, self.is_wide());
+        let num = self.arr[node].node_num as usize;
+        if WIDE {
+            debug_assert!(node >= self.leaf_num, "KdopBvh: the children of a leaf");
+            let o = (node - self.leaf_num) * self.tree_type;
+            &self.wide[o..o + num]
+        } else {
+            &self.arr[node].children[..num]
+        }
+    }
+
+    /// The children of the branch `node` in order (`.rev()`: the reverse order), for the searches that do
+    /// not select `WIDE` once.
+    #[inline]
+    fn kids(&self, node: usize) -> impl DoubleEndedIterator<Item = usize> + '_ {
+        let slice = if self.is_wide() { self.kid_slice::<true>(node) } else { self.kid_slice::<false>(node) };
+        slice.iter().map(|&c| c as usize)
+    }
+
+    fn set_child(&mut self, parent: usize, i: usize, child: usize) {
+        let c = node_u32(child);
+        if self.is_wide() {
+            self.wide[(parent - self.leaf_num) * self.tree_type + i] = c;
+        } else {
+            self.arr[parent].children[i] = c;
         }
     }
 
@@ -296,12 +357,15 @@ impl KdopBvh {
         let tree_type = self.tree_type;
         let tree_offset = 2 - tree_type as i64;
         let branches_num = implicit_needed_branches(tree_type, leafs_num);
+        if self.is_wide() {
+            self.wide = vec![0; branches_num * tree_type];
+        }
         if leafs_num == 1 {
             let root = base + 1;
             self.refit(root, 0, 1);
-            self.arr[root].main_axis = Self::largest_axis(&self.arr[root].bv) / 2;
+            self.arr[root].main_axis = (Self::largest_axis(&self.arr[root].bv) / 2) as u8;
             self.arr[root].node_num = 1;
-            self.arr[root].children[0] = self.nodes[0];
+            self.set_child(root, 0, self.nodes[0]);
         } else {
             let data = BuildHelper::new(tree_type, leafs_num);
             let mut i: i64 = 1;
@@ -316,7 +380,7 @@ impl KdopBvh {
                     let end = data.leafs_index(depth, parent_level_index + 1) as usize;
                     self.refit(parent, begin, end);
                     let split_axis = Self::largest_axis(&self.arr[parent].bv);
-                    self.arr[parent].main_axis = split_axis / 2;
+                    self.arr[parent].main_axis = (split_axis / 2) as u8;
                     let mut nth = [0usize; MAX_TREETYPE + 1];
                     nth[0] = begin;
                     nth[tree_type] = end;
@@ -337,15 +401,15 @@ impl KdopBvh {
                         let cb = data.leafs_index(depth + 1, cli);
                         let ce = data.leafs_index(depth + 1, cli + 1);
                         if ce - cb > 1 {
-                            self.arr[parent].children[k] = base + child_index as usize;
+                            self.set_child(parent, k, base + child_index as usize);
                         } else if ce - cb == 1 {
-                            self.arr[parent].children[k] = self.nodes[cb as usize];
+                            self.set_child(parent, k, self.nodes[cb as usize]);
                         } else {
                             break;
                         }
                         k += 1;
                     }
-                    self.arr[parent].node_num = k;
+                    self.arr[parent].node_num = k as u8;
                 }
                 i = first_of_next_level;
                 depth += 1;
@@ -357,11 +421,21 @@ impl KdopBvh {
         }
     }
 
+    /// The squared distance from `proj` to the box of `node`, as Blender `dfs_find_nearest_dfs` clamps
+    /// it (with `<` and `>`). `calc_nearest_point_squared` below uses `max` and `min`; the two give
+    /// different results only for NaN, so both are kept.
+    #[inline]
     fn nearest_point_sq(&self, proj: &[f32; 13], node: usize) -> f32 {
         let bv = &self.arr[node].bv;
         let mut d = [0.0f32; 3];
         for i in 0..3 {
-            let v = proj[i].max(bv[2 * i]).min(bv[2 * i + 1]);
+            let mut v = proj[i];
+            if bv[2 * i] > v {
+                v = bv[2 * i];
+            }
+            if bv[2 * i + 1] < v {
+                v = bv[2 * i + 1];
+            }
             d[i] = proj[i] - v;
         }
         d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
@@ -381,7 +455,11 @@ impl KdopBvh {
         if self.nearest_point_sq(&proj, root) >= nearest.dist_sq {
             return nearest.index;
         }
-        self.dfs_nearest(&proj, &co, root, nearest, &mut cb);
+        if !self.is_wide() {
+            self.dfs_nearest::<F, false>(&proj, &co, root, nearest, &mut cb);
+        } else {
+            self.dfs_nearest::<F, true>(&proj, &co, root, nearest, &mut cb);
+        }
         nearest.index
     }
 
@@ -400,11 +478,15 @@ impl KdopBvh {
         if self.nearest_point_sq(&proj, root) >= nearest.dist_sq {
             return nearest.index;
         }
-        self.dfs_nearest_bv(&proj, root, nearest);
+        if !self.is_wide() {
+            self.dfs_nearest_bv::<false>(&proj, root, nearest);
+        } else {
+            self.dfs_nearest_bv::<true>(&proj, root, nearest);
+        }
         nearest.index
     }
 
-    fn dfs_nearest_bv(&self, proj: &[f32; 13], node: usize, nearest: &mut Nearest) {
+    fn dfs_nearest_bv<const WIDE: bool>(&self, proj: &[f32; 13], node: usize, nearest: &mut Nearest) {
         let n = &self.arr[node];
         if n.node_num == 0 {
             // calc_nearest_point_squared(proj, node, nearest.co)
@@ -425,44 +507,46 @@ impl KdopBvh {
             nearest.co = c;
             return;
         }
-        let first = &self.arr[n.children[0]];
-        if proj[n.main_axis] <= first.bv[n.main_axis * 2 + 1] {
-            for i in 0..n.node_num {
-                if self.nearest_point_sq(proj, n.children[i]) >= nearest.dist_sq {
+        let kids = self.kid_slice::<WIDE>(node);
+        let first = &self.arr[kids[0] as usize];
+        if proj[n.axis()] <= first.bv[n.axis() * 2 + 1] {
+            for c in kids.iter().map(|&c| c as usize) {
+                if self.nearest_point_sq(proj, c) >= nearest.dist_sq {
                     continue;
                 }
-                self.dfs_nearest_bv(proj, n.children[i], nearest);
+                self.dfs_nearest_bv::<WIDE>(proj, c, nearest);
             }
         } else {
-            for i in (0..n.node_num).rev() {
-                if self.nearest_point_sq(proj, n.children[i]) >= nearest.dist_sq {
+            for c in kids.iter().rev().map(|&c| c as usize) {
+                if self.nearest_point_sq(proj, c) >= nearest.dist_sq {
                     continue;
                 }
-                self.dfs_nearest_bv(proj, n.children[i], nearest);
+                self.dfs_nearest_bv::<WIDE>(proj, c, nearest);
             }
         }
     }
 
-    fn dfs_nearest<F: FnMut(i32, &[f32; 3], &mut Nearest)>(&self, proj: &[f32; 13], co: &[f32; 3], node: usize, nearest: &mut Nearest, cb: &mut F) {
+    fn dfs_nearest<F: FnMut(i32, &[f32; 3], &mut Nearest), const WIDE: bool>(&self, proj: &[f32; 13], co: &[f32; 3], node: usize, nearest: &mut Nearest, cb: &mut F) {
         let n = &self.arr[node];
         if n.node_num == 0 {
             cb(n.index, co, nearest);
             return;
         }
-        let first = &self.arr[n.children[0]];
-        if proj[n.main_axis] <= first.bv[n.main_axis * 2 + 1] {
-            for i in 0..n.node_num {
-                if self.nearest_point_sq(proj, n.children[i]) >= nearest.dist_sq {
+        let kids = self.kid_slice::<WIDE>(node);
+        let first = &self.arr[kids[0] as usize];
+        if proj[n.axis()] <= first.bv[n.axis() * 2 + 1] {
+            for c in kids.iter().map(|&c| c as usize) {
+                if self.nearest_point_sq(proj, c) >= nearest.dist_sq {
                     continue;
                 }
-                self.dfs_nearest(proj, co, n.children[i], nearest, cb);
+                self.dfs_nearest::<F, WIDE>(proj, co, c, nearest, cb);
             }
         } else {
-            for i in (0..n.node_num).rev() {
-                if self.nearest_point_sq(proj, n.children[i]) >= nearest.dist_sq {
+            for c in kids.iter().rev().map(|&c| c as usize) {
+                if self.nearest_point_sq(proj, c) >= nearest.dist_sq {
                     continue;
                 }
-                self.dfs_nearest(proj, co, n.children[i], nearest, cb);
+                self.dfs_nearest::<F, WIDE>(proj, co, c, nearest, cb);
             }
         }
     }
@@ -912,13 +996,13 @@ impl KdopBvh {
         if n.node_num == 0 {
             let ray = d.ray;
             (d.cb)(n.index, &ray, d.hit);
-        } else if d.ray_dot_axis[n.main_axis] > 0.0 {
-            for i in 0..n.node_num {
-                self.dfs_raycast(d, n.children[i]);
+        } else if d.ray_dot_axis[n.axis()] > 0.0 {
+            for c in self.kids(node) {
+                self.dfs_raycast(d, c);
             }
         } else {
-            for i in (0..n.node_num).rev() {
-                self.dfs_raycast(d, n.children[i]);
+            for c in self.kids(node).rev() {
+                self.dfs_raycast(d, c);
             }
         }
     }
@@ -957,8 +1041,7 @@ impl KdopBvh {
         if n.node_num == 0 {
             return;
         }
-        for i in 0..n.node_num {
-            let c = n.children[i];
+        for c in self.kids(node) {
             let dist_sq = self.calc_nearest_point_squared(center, c);
             if dist_sq < radius_sq {
                 if self.arr[c].node_num == 0 {
@@ -1027,13 +1110,13 @@ impl KdopBvh {
                     out.push((a.index, b.index));
                 }
             } else {
-                for j in 0..b.node_num {
-                    Self::tree_overlap_traverse_cb(t1, n1, t2, b.children[j], same_tree, axes, out, cb);
+                for c in t2.kids(n2) {
+                    Self::tree_overlap_traverse_cb(t1, n1, t2, c, same_tree, axes, out, cb);
                 }
             }
         } else {
-            for j in 0..a.node_num {
-                Self::tree_overlap_traverse_cb(t1, a.children[j], t2, n2, same_tree, axes, out, cb);
+            for c in t1.kids(n1) {
+                Self::tree_overlap_traverse_cb(t1, c, t2, n2, same_tree, axes, out, cb);
             }
         }
     }
@@ -1051,10 +1134,8 @@ impl KdopBvh {
         let use_threading = t1.leaf_num > KDOPBVH_THREAD_LEAF_THRESHOLD;
         let mut out = Vec::new();
         if use_threading {
-            let root_node_len = t1.tree_type.min(t1.arr[root1].node_num);
-            for j in 0..root_node_len {
+            for c in t1.kids(root1) {
                 let mut stack = Vec::new();
-                let c = t1.arr[root1].children[j];
                 Self::tree_overlap_traverse_cb(t1, c, t2, root2, same_tree, (start_axis, stop_axis), &mut stack, &mut cb);
                 out.extend(stack.into_iter().rev());
             }
@@ -1135,42 +1216,101 @@ pub fn len_squared_v3v3(a: &[f32; 3], b: &[f32; 3]) -> f32 {
 mod tests {
     use super::*;
 
-    fn brute(tris: &[[[f32; 3]; 3]], p: [f32; 3]) -> f32 {
+    type Tri = [[f32; 3]; 3];
+
+    fn brute(tris: &[Tri], p: [f32; 3]) -> f32 {
         tris.iter().map(|t| len_squared_v3v3(&p, &closest_on_tri_to_point_v3(&p, &t[0], &t[1], &t[2]))).fold(f32::MAX, f32::min)
     }
 
+    fn build(tris: &[Tri], tree_type: usize) -> KdopBvh {
+        let mut t = KdopBvh::new(tris.len(), 0.0, tree_type, 6);
+        for (i, tri) in tris.iter().enumerate() {
+            t.insert(i as i32, tri);
+        }
+        t.balance();
+        t
+    }
+
+    /// For each query: the nearest distance (triangle, checked with brute force) and box, the nearest ray
+    /// hit (checked with brute force) and the sorted range hits; then the sorted overlap pairs. These do not
+    /// depend on the tree shape.
+    type Results = (Vec<(f32, f32, f32, Vec<i32>)>, Vec<(i32, i32)>);
+
+    fn results(t: &KdopBvh, tris: &[Tri], queries: &[[f32; 3]]) -> Results {
+        let mut out = Vec::new();
+        for &p in queries {
+            let mut n = Nearest { index: -1, co: [0.0; 3], no: [0.0; 3], dist_sq: f32::MAX };
+            t.find_nearest(p, &mut n, |i, co, n| {
+                let tri = &tris[i as usize];
+                let q = closest_on_tri_to_point_v3(co, &tri[0], &tri[1], &tri[2]);
+                let d = len_squared_v3v3(co, &q);
+                if d < n.dist_sq {
+                    n.index = i;
+                    n.dist_sq = d;
+                    n.co = q;
+                }
+            });
+            assert_eq!(n.dist_sq, brute(tris, p));
+            let mut b = Nearest { index: -1, co: [0.0; 3], no: [0.0; 3], dist_sq: f32::MAX };
+            t.find_nearest_bv(p, &mut b);
+            let (origin, dir) = ([-p[0], -p[1], -p[2]], [p[1] - p[0], p[2] + 0.3, 0.1 - p[0]]);
+            let ray_hit = |ray: &Ray, tri: &Tri| bvhtree_ray_tri_intersection(ray, &tri[0], &tri[1], &tri[2]);
+            let mut hit = RayHit { index: -1, co: [0.0; 3], no: [0.0; 3], dist: f32::MAX };
+            t.ray_cast(origin, dir, 0.0, &mut hit, |i, ray, hit| {
+                let d = ray_hit(ray, &tris[i as usize]);
+                if d >= 0.0 && d < hit.dist {
+                    hit.dist = d;
+                }
+            });
+            let ray = Ray { origin, direction: dir, radius: 0.0, isect_precalc: isect_ray_tri_watertight_v3_precalc(&dir) };
+            let want = tris.iter().map(|tri| ray_hit(&ray, tri)).filter(|&d| d >= 0.0).fold(f32::MAX, f32::min);
+            assert_eq!(hit.dist, want);
+            let r = 1.5f32;
+            let mut range = Vec::new();
+            let count = t.range_query(p, r, |i, _, _| range.push(i));
+            assert_eq!(count as usize, range.len());
+            range.sort_unstable();
+            range.dedup();
+            assert_eq!(count as usize, range.len(), "a range hit twice");
+            for (i, tri) in tris.iter().enumerate() {
+                // The leaf box contains the triangle.
+                assert!(brute(std::slice::from_ref(tri), p) >= r * r || range.contains(&(i as i32)), "range lost {i}");
+            }
+            out.push((n.dist_sq, b.dist_sq, hit.dist, range));
+        }
+        let mut pairs = KdopBvh::overlap(t, t, true, |_, _| true).unwrap_or_default();
+        pairs.sort_unstable();
+        (out, pairs)
+    }
+
     #[test]
-    fn nearest_matches_brute_force() {
+    fn all_tree_types_match_brute_force_and_each_other() {
         let mut s = 12345u64;
         let mut rnd = || {
             s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
             ((s >> 33) as f32 / (1u64 << 31) as f32) * 10.0 - 5.0
         };
-        for count in [1usize, 2, 3, 4, 5, 7, 16, 17, 100, 333] {
-            let tris: Vec<[[f32; 3]; 3]> = (0..count).map(|_| {
-                let c = [rnd(), rnd(), rnd()];
-                [c, [c[0] + rnd() * 0.1, c[1] + rnd() * 0.1, c[2]], [c[0], c[1] + rnd() * 0.1, c[2] + rnd() * 0.1]]
-            }).collect();
-            let mut t = KdopBvh::new(tris.len(), 0.0, 4, 6);
-            for (i, tri) in tris.iter().enumerate() {
-                t.insert(i as i32, tri);
+        // 1100 leafs: more than KDOPBVH_THREAD_LEAF_THRESHOLD (the overlap root loop).
+        for count in [1usize, 2, 3, 4, 5, 7, 16, 17, 100, 333, 1100] {
+            let tris: Vec<Tri> = (0..count)
+                .map(|_| {
+                    let c = [rnd(), rnd(), rnd()];
+                    [c, [c[0] + rnd() * 0.1, c[1] + rnd() * 0.1, c[2]], [c[0], c[1] + rnd() * 0.1, c[2] + rnd() * 0.1]]
+                })
+                .collect();
+            let queries: Vec<[f32; 3]> = (0..50).map(|_| [rnd(), rnd(), rnd()]).collect();
+            let want = results(&build(&tris, 2), &tris, &queries);
+            for tree_type in [3usize, 4, 5, 6, 7, 8, 9, 16, 32] {
+                assert_eq!(results(&build(&tris, tree_type), &tris, &queries), want, "count {count} tree_type {tree_type}");
             }
-            t.balance();
-            for _ in 0..50 {
-                let p = [rnd(), rnd(), rnd()];
-                let mut n = Nearest { index: -1, co: [0.0; 3], no: [0.0; 3], dist_sq: f32::MAX };
-                t.find_nearest(p, &mut n, |i, co, n| {
-                    let tri = &tris[i as usize];
-                    let q = closest_on_tri_to_point_v3(co, &tri[0], &tri[1], &tri[2]);
-                    let d = len_squared_v3v3(co, &q);
-                    if d < n.dist_sq {
-                        n.index = i;
-                        n.dist_sq = d;
-                        n.co = q;
-                    }
-                });
-                assert_eq!(n.dist_sq, brute(&tris, p), "count {count}");
-            }
+        }
+    }
+
+    #[test]
+    fn tree_type_outside_2_to_32_panics() {
+        for tree_type in [0usize, 1, 33] {
+            let r = std::panic::catch_unwind(|| KdopBvh::new(4, 0.0, tree_type, 6));
+            assert!(r.is_err(), "tree_type {tree_type}");
         }
     }
 }

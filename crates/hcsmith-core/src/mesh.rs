@@ -345,26 +345,23 @@ impl MeshData {
                 names.push((a.semantic.clone(), a.comps));
             }
         }
+        // Move the attributes of `self` out (no copy of all the data for each append: a join of many
+        // objects was quadratic). A semantic that comes again later in `names` gets a copy, as before.
+        let mut own = std::mem::take(&mut self.attrs);
         let mut out = Vec::new();
-        for (s, c) in names {
-            let mine = self.attr(&s).cloned().unwrap_or_else(|| {
-                let row = default_row(&s, c);
-                let mut d = Vec::with_capacity(n_self * c);
-                for _ in 0..n_self {
-                    d.extend_from_slice(&row);
+        for (k, (s, c)) in names.iter().enumerate() {
+            let (s, c) = (s.as_str(), *c);
+            let mut merged = match own.iter().position(|a| a.semantic == s) {
+                Some(i) if names[k + 1..].iter().any(|(t, _)| *t == s) => own[i].clone(),
+                Some(i) => own.remove(i),
+                None => {
+                    let (ct, norm) = other.attr(s).map(|a| (a.component_type, a.normalized)).unwrap_or(default_format(s));
+                    Attribute { semantic: s.to_string(), comps: c, data: default_row(s, c).repeat(n_self), component_type: ct, normalized: norm }
                 }
-                let (ct, norm) = other.attr(&s).map(|a| (a.component_type, a.normalized)).unwrap_or(default_format(&s));
-                Attribute { semantic: s.clone(), comps: c, data: d, component_type: ct, normalized: norm }
-            });
-            let mut merged = mine;
-            match other.attr(&s) {
+            };
+            match other.attr(s) {
                 Some(o) if o.comps == merged.comps => merged.data.extend_from_slice(&o.data),
-                _ => {
-                    let row = default_row(&s, merged.comps);
-                    for _ in 0..n_other {
-                        merged.data.extend_from_slice(&row);
-                    }
-                }
+                _ => merged.data.extend(default_row(s, merged.comps).repeat(n_other)),
             }
             out.push(merged);
         }

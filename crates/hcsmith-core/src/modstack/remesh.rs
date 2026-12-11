@@ -1742,9 +1742,7 @@ pub fn op_mod_remesh(bm: &mut crate::bm::BMesh, args: &serde_json::Value) -> Res
             depth: args.get("octree_depth").and_then(Value::as_i64).unwrap_or(4) as i32,
         };
         let out = remesh_dualcon(&bm.to_topo(), &p, smooth_shade)?;
-        let mut nb = crate::bm::BMesh::new(bm.use_toolflags);
-        nb.from_topo(&out);
-        *bm = nb;
+        bm.replace_topo(&out);
         return Ok(serde_json::json!({"verts": out.verts_len(), "faces": out.faces_len()}));
     }
     let voxel_size = f("voxel_size", 0.1);
@@ -1753,9 +1751,7 @@ pub fn op_mod_remesh(bm: &mut crate::bm::BMesh, args: &serde_json::Value) -> Res
     match remesh(&m, &Settings { voxel_size, adaptivity, smooth_shade })? {
         None => Ok(serde_json::json!({"empty": true})),
         Some(out) => {
-            let mut nb = crate::bm::BMesh::new(bm.use_toolflags);
-            nb.from_topo(&out);
-            *bm = nb;
+            bm.replace_topo(&out);
             Ok(serde_json::json!({"verts": out.verts_len(), "faces": out.faces_len()}))
         }
     }

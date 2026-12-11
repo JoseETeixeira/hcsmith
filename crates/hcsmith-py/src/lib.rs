@@ -13,6 +13,7 @@
 use pyo3::prelude::*;
 
 pub mod math;
+pub mod native_bmelem;
 pub mod native_bmesh;
 pub mod native_fbx;
 pub mod native_formats;
@@ -58,6 +59,8 @@ pub const PACKAGE_FILES: &[(&str, &str, &str)] = &[
     ("hcsmith._collection", "_collection.py", include_str!("../python/hcsmith/_collection.py")),
     ("hcsmith._modstack", "_modstack.py", include_str!("../python/hcsmith/_modstack.py")),
     ("hcsmith._mod_msb", "_mod_msb.py", include_str!("../python/hcsmith/_mod_msb.py")),
+    ("hcsmith._primitives", "_primitives.py", include_str!("../python/hcsmith/_primitives.py")),
+    ("hcsmith._units", "_units.py", include_str!("../python/hcsmith/_units.py")),
 ];
 
 /// Import hook for the embedded package: a meta path finder that serves `PACKAGE_FILES`.
@@ -91,6 +94,7 @@ fn _hcsmith_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<native_scene::SceneData>()?;
     math::register(py, m)?;
     native_bmesh::register(py, m)?;
+    native_bmelem::register(py, m)?;
     native_image::register(py, m)?;
     native_fbx::register(py, m)?;
     native_formats::register(py, m)?;

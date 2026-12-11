@@ -1,3 +1,35 @@
+// The OCIO CPU code in this file (the SSE.h constants and polynomials `sse_log2`, `sse_exp2`, `sse_power`, and
+// the MonCurve forward and reverse ops) is ported from OpenColorIO v2.5.0 (`src/OpenColorIO/SSE.h`,
+// `ops/gamma/GammaOpCPU.cpp`, `ops/gamma/GammaOpUtils.cpp`).
+// The notice of that source (the OpenColorIO v2.5.0 `LICENSE`, BSD-3-Clause):
+//
+// Copyright Contributors to the OpenColorIO Project.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+// * Redistributions of source code must retain the above copyright
+//   notice, this list of conditions and the following disclaimer.
+// * Redistributions in binary form must reproduce the above copyright
+//   notice, this list of conditions and the following disclaimer in the
+//   documentation and/or other materials provided with the distribution.
+// * Neither the name of the copyright holder nor the names of its
+//   contributors may be used to endorse or promote products derived from
+//   this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
 //! Colour spaces of the Blender 5.2 OCIO configuration that images use: "sRGB", "Linear Rec.709"
 //! (scene linear) and "Non-Color" (data).
 //!
@@ -68,7 +100,7 @@ const PNEXP0: f32 = 1.000002593370603213644_f64 as f32;
 
 /// `sseLog2` for one lane.
 #[inline]
-fn sse_log2(x: f32) -> f32 {
+pub fn sse_log2(x: f32) -> f32 {
     let b = x.to_bits();
     let mantissa = f32::from_bits((b & !0x7F80_0000) | 1.0f32.to_bits());
     let mut l = PNLOG5 * mantissa;
@@ -97,7 +129,7 @@ fn cvtt(x: f32) -> i32 {
 
 /// `sseExp2` for one lane.
 #[inline]
-fn sse_exp2(x: f32) -> f32 {
+pub fn sse_exp2(x: f32) -> f32 {
     // floor_x = cvtt(x) + (NOT(0 <= x) ? -1 : 0)
     let adj: i32 = if !(0.0 <= x) { -1 } else { 0 };
     let floor_x = cvtt(x).wrapping_add(adj);
@@ -199,7 +231,8 @@ pub fn srgb_to_linear(x: f32) -> f32 {
 
 /// Linear value to sRGB encoded (one channel), like the Blender OCIO CPU processor.
 pub fn linear_to_srgb(x: f32) -> f32 {
-    mon_rev(&srgb_rev(), x)
+    static P: std::sync::OnceLock<Params> = std::sync::OnceLock::new();
+    mon_rev(P.get_or_init(srgb_rev), x)
 }
 
 /// Apply a colour space conversion to float pixels in place (`channels` 1..4; alpha is not

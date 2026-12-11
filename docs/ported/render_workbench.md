@@ -31,6 +31,19 @@ hcsmith uses a CPU raster. It does not open a window and it does not use a GPU.
 
 - The rasterizer is not Blender code. It follows the GPU rules that `blender -b` uses: the vertex stage in f32,
   8 sub-pixel bits (1/256 px), exact integer edge functions, the top-left fill rule and the f32 depth test (LESS_EQUAL).
+- 16-bit float targets: the GPU of the `blender -b` oracle (NVIDIA, see the next item) stores a clear colour and a
+  shader output in an RGBA16F target with round toward zero (`f16_rtz`); the blend unit rounds its sum to nearest
+  (`f16_round`). hcsmith uses round toward zero for the world background (the clear), the TAA accumulation input and
+  the TAA resolve.
+  The Blender render result of an empty scene gives this for 7/7 channel values of 3 world colours, with
+  `render_aa` OFF and 8. The G-buffer and composite writes keep round to nearest: on the clay gate set, round
+  toward zero there made 2 of 20 meshes worse.
+- Reference GPU of this f16 model: NVIDIA RTX 5080, OpenGL, driver 615.71.09. The PNG test set has 24 cases: 3 world
+  colours, the views Standard and AgX, dither 0 and 1, `render_aa` OFF and 8. On the NVIDIA host, Blender and hcsmith
+  give the same bytes in 24 of 24 cases. Blender 5.2 on Mesa 26.2.4 llvmpipe (software OpenGL) is different by one
+  8-bit code in 6 of the 12 cases with `render_aa` 8 (all with dither 1). The float result for the world red 0.18 is
+  0.17956543 on Mesa and 0.179931641 on NVIDIA. In the 12 cases with `render_aa` OFF, Mesa gives the same bytes.
+  hcsmith keeps the NVIDIA model, because the parity oracle host uses that GPU.
 - `color_type` TEXTURE: the image is the first texture node of the material, because no node is active after the
   glTF import. The order of the importer (`io_scene_gltf2/blender/imp/pbrMetallicRoughness.py`) is emission,
   base colour, metallic-roughness, normal, occlusion.

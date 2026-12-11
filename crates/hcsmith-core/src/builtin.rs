@@ -47,8 +47,15 @@ pub fn sel(ctx: &Ctx, a: &Args, key: &str) -> Result<Vec<usize>> {
 }
 
 /// Edit every triangle primitive of a node's mesh (the mesh is made private first).
-pub fn edit_prims(scene: &mut Scene, node: usize, mut f: impl FnMut(&mut MeshData) -> Result<Value>) -> Result<Vec<Value>> {
-    let m = scene.make_mesh_unique(node)?;
+pub fn edit_prims(scene: &mut Scene, node: usize, f: impl FnMut(&mut MeshData) -> Result<Value>) -> Result<Vec<Value>> {
+    let mut users = scene.mesh_user_counts();
+    edit_prims_counted(scene, node, &mut users, f)
+}
+
+/// `edit_prims` with the mesh user counts of `Scene::mesh_user_counts` (read once before a loop over
+/// many objects, kept current by `Scene::make_mesh_unique_counted`).
+pub fn edit_prims_counted(scene: &mut Scene, node: usize, users: &mut Vec<usize>, mut f: impl FnMut(&mut MeshData) -> Result<Value>) -> Result<Vec<Value>> {
+    let m = scene.make_mesh_unique_counted(node, users)?;
     let mut prims = scene.read_mesh(m)?;
     let mut out = Vec::new();
     for md in prims.iter_mut() {
@@ -62,16 +69,39 @@ pub fn edit_prims(scene: &mut Scene, node: usize, mut f: impl FnMut(&mut MeshDat
     Ok(out)
 }
 
+/// `edit_prims` on each object of the `objects` parameter; result: one `{object, primitives}` for each.
+/// The mesh user counts are read once for all objects (see `edit_prims_counted`).
+fn edit_selected(ctx: &mut Ctx, a: &Args, mut f: impl FnMut(&mut MeshData) -> Result<Value>) -> Result<Value> {
+    let nodes = sel(ctx, a, "objects")?;
+    let mut users = ctx.scene.mesh_user_counts();
+    let mut out = Vec::new();
+    for n in nodes {
+        let r = edit_prims_counted(&mut ctx.scene, n, &mut users, &mut f)?;
+        out.push(json!({"object": ctx.scene.node_name(n), "primitives": r}));
+    }
+    Ok(json!(out))
+}
+
 /// Matrix from local glTF coordinates of a node to Z-up world coordinates.
 pub fn local_to_zup(scene: &Scene, node: usize) -> DMat4 {
-    axes::zup_to_gltf_matrix().inverse() * scene.world_matrices()[node]
+    world_to_zup(scene.world_matrices()[node])
+}
+
+/// `local_to_zup` from a world matrix of `Scene::world_matrices` (read once for a loop over many objects).
+fn world_to_zup(world: DMat4) -> DMat4 {
+    axes::zup_to_gltf_matrix().inverse() * world
 }
 
 fn check_new_name(ctx: &Ctx, name: &str) -> Result<()> {
     if name.is_empty() {
         return Err(Error::msg("name must not be empty"));
     }
-    if (0..ctx.scene.nodes().len()).any(|i| ctx.scene.node_name(i) == name) {
+    // Same names as `Scene::node_name` ("node<i>" for a node with no name), with no String for each node.
+    let taken = ctx.scene.nodes().iter().enumerate().any(|(i, n)| match n.get("name").and_then(|v| v.as_str()) {
+        Some(s) => s == name,
+        None => format!("node{i}") == name,
+    });
+    if taken {
         return Err(Error::msg(format!("an object or node named '{name}' already exists. Use another name, or `delete` it first. Objects: {}", ctx.scene.object_names().join(", "))));
     }
     Ok(())
@@ -104,8 +134,9 @@ pub fn zup_transform(mv: DVec3, rot_deg: DVec3, scale: DVec3, pivot: DVec3) -> D
     DMat4::from_translation(pivot + mv) * DMat4::from_quat(r) * DMat4::from_scale(scale) * DMat4::from_translation(-pivot)
 }
 
-fn object_center_zup(scene: &Scene, node: usize) -> Result<DVec3> {
-    let (pos, _) = crate::inspect::object_world_tris(scene, node)?;
+/// Bbox centre of an object in Z-up world space; `world` = its entry of `Scene::world_matrices`.
+fn object_center_zup(scene: &Scene, node: usize, world: DMat4) -> Result<DVec3> {
+    let (pos, _) = crate::inspect::object_world_tris_at(scene, node, world)?;
     let mut lo = DVec3::splat(f64::INFINITY);
     let mut hi = DVec3::splat(f64::NEG_INFINITY);
     for p in &pos {
@@ -118,9 +149,16 @@ fn object_center_zup(scene: &Scene, node: usize) -> Result<DVec3> {
 /// Apply a Z-up world transform to the geometry of a node (node transform unchanged).
 pub fn apply_zup_to_geometry(scene: &mut Scene, node: usize, t: DMat4) -> Result<()> {
     let w = scene.world_matrices()[node];
+    let mut users = scene.mesh_user_counts();
+    apply_zup_to_geometry_at(scene, node, w, t, &mut users)
+}
+
+/// `apply_zup_to_geometry` with the world matrix `w` of the node and the mesh user counts `users`, read
+/// once for a loop over many objects (see `edit_prims_counted`).
+fn apply_zup_to_geometry_at(scene: &mut Scene, node: usize, w: DMat4, t: DMat4, users: &mut Vec<usize>) -> Result<()> {
     let g = axes::zup_to_gltf_matrix();
     let m = w.inverse() * g * t * g.inverse() * w;
-    edit_prims(scene, node, |md| {
+    edit_prims_counted(scene, node, users, |md| {
         md.transform(m);
         Ok(Value::Null)
     })?;
@@ -129,8 +167,11 @@ pub fn apply_zup_to_geometry(scene: &mut Scene, node: usize, t: DMat4) -> Result
 
 /// All triangle primitives of a node as one CSG mesh in the coordinate space `to_space * world`.
 fn csg_of(scene: &Scene, node: usize, to_space: DMat4) -> Result<(CsgMesh, bool)> {
-    let w = scene.world_matrices()[node];
-    let m = to_space * w;
+    csg_at(scene, node, to_space * scene.world_matrices()[node])
+}
+
+/// `csg_of` with the full matrix `m` = `to_space * world` (world read once for a loop over many objects).
+fn csg_at(scene: &Scene, node: usize, m: DMat4) -> Result<(CsgMesh, bool)> {
     let mesh = scene.node_mesh(node).ok_or_else(|| Error::msg("object has no mesh"))?;
     let mut out = CsgMesh::default();
     let mut has_uv = true;
@@ -252,8 +293,8 @@ fn pbr_json(name: &str, a: &Args, old: Option<&Value>) -> Value {
     m
 }
 
-fn set_prims_material(scene: &mut Scene, node: usize, mi: usize) -> Result<()> {
-    let m = scene.make_mesh_unique(node)?;
+fn set_prims_material(scene: &mut Scene, node: usize, mi: usize, users: &mut Vec<usize>) -> Result<()> {
+    let m = scene.make_mesh_unique_counted(node, users)?;
     let n = scene.prim_count(m);
     for p in 0..n {
         scene.array_mut("meshes")[m]["primitives"][p]["material"] = json!(mi);
@@ -282,6 +323,11 @@ fn prims_in_space(scene: &Scene, node: usize, into: Option<usize>) -> Result<Vec
         Some(t) => w[t].inverse() * w[node],
         None => w[node],
     };
+    prims_at(scene, node, m)
+}
+
+/// Geometry of a node moved by `m` (for example its world matrix, read once for many objects).
+fn prims_at(scene: &Scene, node: usize, m: DMat4) -> Result<Vec<MeshData>> {
     let mesh = scene.node_mesh(node).ok_or_else(|| Error::msg("object has no mesh"))?;
     let mut prims = scene.read_mesh(mesh)?;
     for p in prims.iter_mut() {
@@ -366,7 +412,8 @@ garment, rename.",
         Ok(json!({"path": p.display().to_string(), "bytes": std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0)}))
     }));
     reg.add(op("list", "scene", "List objects with triangles, size (Z-up metres) and materials.", vec![], |ctx, _| {
-        let objs: Vec<Value> = ctx.scene.instances().iter().map(|i| object_summary(&ctx.scene, i.node, false)).collect();
+        // The world matrix of each instance comes from one scene pass (not one pass for each object).
+        let objs: Vec<Value> = ctx.scene.instances().iter().map(|i| crate::ops::object_summary_at(&ctx.scene, i.node, i.world, |_| false)).collect();
         let mats: Vec<String> = (0..ctx.scene.materials().len()).map(|i| ctx.scene.material_name(i)).collect();
         Ok(json!({"objects": objs, "materials": mats}))
     }));
@@ -425,12 +472,7 @@ garment, rename.",
         "Weld vertices by distance. seam_aware=true keeps UV / normal seams split (only the positions snap together), so textures stay right.",
         vec![objects_p(), opt("dist_m", PType::Num, json!(1e-5), "weld distance (metres)"), opt("seam_aware", PType::Bool, json!(true), "keep vertices with different UV / normal / colour / weights split"), opt("attr_eps", PType::Num, json!(1e-5), "two attribute values closer than this count as equal")],
         |ctx, a| {
-            let mut out = Vec::new();
-            for n in sel(ctx, a, "objects")? {
-                let r = edit_prims(&mut ctx.scene, n, |md| Ok(crate::repair::weld(md, a.num("dist_m"), a.bool("seam_aware"), a.num("attr_eps") as f32)))?;
-                out.push(json!({"object": ctx.scene.node_name(n), "primitives": r}));
-            }
-            Ok(json!(out))
+            edit_selected(ctx, a, |md| Ok(crate::repair::weld(md, a.num("dist_m"), a.bool("seam_aware"), a.num("attr_eps") as f32)))
         },
     ));
     reg.add(op(
@@ -439,12 +481,7 @@ garment, rename.",
         "Remove small loose parts (shells). A shell goes when its bbox diagonal < min_size_m or it has fewer than min_tris triangles. The largest shell always stays.",
         vec![objects_p(), req("min_size_m", PType::Num, "remove shells smaller than this (bbox diagonal, metres)"), opt("min_tris", PType::Int, json!(0), "also remove shells with fewer triangles"), weld_p()],
         |ctx, a| {
-            let mut out = Vec::new();
-            for n in sel(ctx, a, "objects")? {
-                let r = edit_prims(&mut ctx.scene, n, |md| Ok(crate::repair::remove_loose(md, a.num("weld_m"), a.num("min_size_m"), a.int("min_tris").max(0) as usize)))?;
-                out.push(json!({"object": ctx.scene.node_name(n), "primitives": r}));
-            }
-            Ok(json!(out))
+            edit_selected(ctx, a, |md| Ok(crate::repair::remove_loose(md, a.num("weld_m"), a.num("min_size_m"), a.int("min_tris").max(0) as usize)))
         },
     ));
     reg.add(op(
@@ -460,7 +497,6 @@ garment, rename.",
             weld_p(),
         ],
         |ctx, a| {
-            let mut out = Vec::new();
             let o = crate::holefill::FillOptions {
                 max_edges: a.int("max_edges").max(3) as usize,
                 through_nonmanifold: a.bool("through_nonmanifold"),
@@ -468,11 +504,7 @@ garment, rename.",
                 max_crossings_per_edge: a.num("max_crossings_per_edge").max(0.0),
                 ..Default::default()
             };
-            for n in sel(ctx, a, "objects")? {
-                let r = edit_prims(&mut ctx.scene, n, |md| Ok(crate::holefill::fill_holes_ex(md, a.num("weld_m"), &o)))?;
-                out.push(json!({"object": ctx.scene.node_name(n), "primitives": r}));
-            }
-            Ok(json!(out))
+            edit_selected(ctx, a, |md| Ok(crate::holefill::fill_holes_ex(md, a.num("weld_m"), &o)))
         },
     ));
     reg.add(op(
@@ -481,12 +513,7 @@ garment, rename.",
         "Make face winding consistent in each connected part; closed parts face outward, open parts follow the stored normals.",
         vec![objects_p(), weld_p()],
         |ctx, a| {
-            let mut out = Vec::new();
-            for n in sel(ctx, a, "objects")? {
-                let r = edit_prims(&mut ctx.scene, n, |md| Ok(crate::repair::fix_winding(md, a.num("weld_m"))))?;
-                out.push(json!({"object": ctx.scene.node_name(n), "primitives": r}));
-            }
-            Ok(json!(out))
+            edit_selected(ctx, a, |md| Ok(crate::repair::fix_winding(md, a.num("weld_m"))))
         },
     ));
     reg.add(op(
@@ -495,23 +522,18 @@ garment, rename.",
         "Recalculate normals. auto = smooth below angle_deg, sharp above (splits vertices); smooth = all smooth (keeps vertex count); flat = faceted.",
         vec![objects_p(), choice("mode", Some("auto"), &["auto", "smooth", "flat"], "normal mode"), opt("angle_deg", PType::Num, json!(30.0), "auto mode: sharp edge angle (degrees)"), weld_p()],
         |ctx, a| {
-            let mut out = Vec::new();
-            for n in sel(ctx, a, "objects")? {
-                let mode = a.str("mode");
-                let r = edit_prims(&mut ctx.scene, n, |md| {
-                    if mode == "auto" {
-                        model::shade_auto(md, a.num("angle_deg"));
-                        if md.has("TANGENT") && md.has("TEXCOORD_0") {
-                            crate::repair::compute_tangents(md);
-                        }
-                        Ok(json!({"mode": "auto", "verts": md.vertex_count()}))
-                    } else {
-                        Ok(crate::repair::recalc_normals(md, a.num("weld_m"), &mode, a.num("angle_deg")))
+            let mode = a.str("mode");
+            edit_selected(ctx, a, |md| {
+                if mode == "auto" {
+                    model::shade_auto(md, a.num("angle_deg"));
+                    if md.has("TANGENT") && md.has("TEXCOORD_0") {
+                        crate::repair::compute_tangents(md);
                     }
-                })?;
-                out.push(json!({"object": ctx.scene.node_name(n), "primitives": r}));
-            }
-            Ok(json!(out))
+                    Ok(json!({"mode": "auto", "verts": md.vertex_count()}))
+                } else {
+                    Ok(crate::repair::recalc_normals(md, a.num("weld_m"), &mode, a.num("angle_deg")))
+                }
+            })
         },
     ));
     reg.add(op(
@@ -530,35 +552,30 @@ garment, rename.",
             opt("recalc_normals", PType::Bool, json!(false), "recalculate normals (auto, 30 degrees); off keeps the source normals"),
         ],
         |ctx, a| {
-            let mut out = Vec::new();
-            for n in sel(ctx, a, "objects")? {
-                let r = edit_prims(&mut ctx.scene, n, |md| {
-                    let d = a.num("weld_m");
-                    let w = crate::repair::weld(md, d, true, 1e-5);
-                    let l = if a.num("min_size_m") > 0.0 || a.int("min_tris") > 0 { crate::repair::remove_loose(md, d, a.num("min_size_m"), a.int("min_tris").max(0) as usize) } else { Value::Null };
-                    let h = if a.int("max_hole_edges") >= 3 {
-                        let o = crate::holefill::FillOptions {
-                            max_edges: a.int("max_hole_edges") as usize,
-                            through_nonmanifold: a.bool("through_nonmanifold"),
-                            max_crossings_per_edge: a.num("max_crossings_per_edge").max(0.0),
-                            ..Default::default()
-                        };
-                        crate::holefill::fill_holes_ex(md, d, &o)
-                    } else {
-                        Value::Null
+            edit_selected(ctx, a, |md| {
+                let d = a.num("weld_m");
+                let w = crate::repair::weld(md, d, true, 1e-5);
+                let l = if a.num("min_size_m") > 0.0 || a.int("min_tris") > 0 { crate::repair::remove_loose(md, d, a.num("min_size_m"), a.int("min_tris").max(0) as usize) } else { Value::Null };
+                let h = if a.int("max_hole_edges") >= 3 {
+                    let o = crate::holefill::FillOptions {
+                        max_edges: a.int("max_hole_edges") as usize,
+                        through_nonmanifold: a.bool("through_nonmanifold"),
+                        max_crossings_per_edge: a.num("max_crossings_per_edge").max(0.0),
+                        ..Default::default()
                     };
-                    let f = if a.bool("fix_winding") { crate::repair::fix_winding(md, d) } else { Value::Null };
-                    let zn = if a.bool("recalc_normals") {
-                        model::shade_auto(md, 30.0);
-                        0
-                    } else {
-                        crate::repair::fix_bad_normals(md, d)
-                    };
-                    Ok(json!({"weld": w, "loose": l, "holes": h, "winding": f, "zero_normals_fixed": zn}))
-                })?;
-                out.push(json!({"object": ctx.scene.node_name(n), "primitives": r}));
-            }
-            Ok(json!(out))
+                    crate::holefill::fill_holes_ex(md, d, &o)
+                } else {
+                    Value::Null
+                };
+                let f = if a.bool("fix_winding") { crate::repair::fix_winding(md, d) } else { Value::Null };
+                let zn = if a.bool("recalc_normals") {
+                    model::shade_auto(md, 30.0);
+                    0
+                } else {
+                    crate::repair::fix_bad_normals(md, d)
+                };
+                Ok(json!({"weld": w, "loose": l, "holes": h, "winding": f, "zero_normals_fixed": zn}))
+            })
         },
     ));
     reg.add(op(
@@ -594,9 +611,10 @@ garment, rename.",
                 ..Default::default()
             };
             let nodes = sel(ctx, a, "objects")?;
+            let mut users = ctx.scene.mesh_user_counts();
             let mut meshes = Vec::new();
             for &n in &nodes {
-                let m = ctx.scene.make_mesh_unique(n)?;
+                let m = ctx.scene.make_mesh_unique_counted(n, &mut users)?;
                 meshes.push((m, ctx.scene.read_mesh(m)?));
             }
             let report = {
@@ -643,8 +661,10 @@ garment, rename.",
             };
             let mut assigned = Vec::new();
             if a.has("objects") {
-                for n in sel(ctx, a, "objects")? {
-                    set_prims_material(&mut ctx.scene, n, idx)?;
+                let nodes = sel(ctx, a, "objects")?;
+                let mut users = ctx.scene.mesh_user_counts();
+                for n in nodes {
+                    set_prims_material(&mut ctx.scene, n, idx, &mut users)?;
                     assigned.push(ctx.scene.node_name(n));
                 }
             }
@@ -959,11 +979,12 @@ garment, rename.",
             opt("pivot_m", PType::Vec3, Value::Null, "[x,y,z] pivot when pivot=\"point\""),
         ]
     };
-    let pivot_of = |ctx: &Ctx, a: &Args, n: usize| -> Result<DVec3> {
+    // `world` = the world matrix of `n` (from `Scene::world_matrices`).
+    let pivot_of = |ctx: &Ctx, a: &Args, n: usize, world: DMat4| -> Result<DVec3> {
         Ok(match a.str("pivot").as_str() {
             "origin" => DVec3::ZERO,
             "point" => a.opt_vec3("pivot_m").ok_or_else(|| Error::msg("pivot=\"point\" needs pivot_m"))?,
-            _ => object_center_zup(&ctx.scene, n)?,
+            _ => object_center_zup(&ctx.scene, n, world)?,
         })
     };
     {
@@ -971,16 +992,22 @@ garment, rename.",
         p.extend(tf_params());
         p.push(choice("apply", Some("geometry"), &["geometry", "node"], "geometry = move the vertices (default); node = change the node transform (needed for skinned objects)"));
         reg.add(op("transform", "model", "Move, rotate (degrees) and scale objects in Z-up world space. Order: scale, rotate, move.", p, move |ctx, a| {
-            for n in sel(ctx, a, "objects")? {
-                let apply = a.str("apply");
+            // The world matrices, the parents and the mesh user counts are read once, not once for each
+            // object (quadratic on many objects). A geometry edit does not change a node matrix. A node
+            // edit updates `w` below to the values that `world_matrices` gives after the edit: one entry
+            // for a node with no children, a full read again for a node with children.
+            let nodes = sel(ctx, a, "objects")?;
+            let mut w = ctx.scene.world_matrices();
+            let parents = ctx.scene.parents();
+            let mut users = ctx.scene.mesh_user_counts();
+            let apply = a.str("apply");
+            for n in nodes {
                 unweighted_skin_check(&ctx.scene, n, &apply)?;
-                let t = zup_transform(a.vec3("move_m"), a.vec3("rot_deg"), a.vec3("scale"), pivot_of(ctx, a, n)?);
+                let t = zup_transform(a.vec3("move_m"), a.vec3("rot_deg"), a.vec3("scale"), pivot_of(ctx, a, n, w[n])?);
                 if apply == "geometry" {
-                    apply_zup_to_geometry(&mut ctx.scene, n, t)?;
+                    apply_zup_to_geometry_at(&mut ctx.scene, n, w[n], t, &mut users)?;
                 } else {
                     let tg = axes::zup_matrix_to_gltf(t);
-                    let parents = ctx.scene.parents();
-                    let w = ctx.scene.world_matrices();
                     let pw = parents[n].map(|p| w[p]).unwrap_or(DMat4::IDENTITY);
                     let local = pw.inverse() * tg * w[n];
                     let (s, r, tr) = local.to_scale_rotation_translation();
@@ -991,6 +1018,14 @@ garment, rename.",
                     node["translation"] = json!(tr.to_array());
                     node["rotation"] = json!(r.to_array());
                     node["scale"] = json!(s.to_array());
+                    // A node with no children: only its own world matrix changes, and its parent matrix
+                    // stays (same product as `world_matrices`). Else read all of them again.
+                    if node.get("children").and_then(|v| v.as_array()).is_none_or(|c| c.is_empty()) {
+                        let local = ctx.scene.node_local(n);
+                        w[n] = parents[n].map_or(local, |p| w[p] * local);
+                    } else {
+                        w = ctx.scene.world_matrices();
+                    }
                 }
             }
             Ok(Value::Null)
@@ -1003,9 +1038,10 @@ garment, rename.",
             let n = ctx.scene.find_object(&a.str("object"))?;
             let name = a.str("name");
             check_new_name(ctx, &name)?;
-            let t = zup_transform(a.vec3("move_m"), a.vec3("rot_deg"), a.vec3("scale"), pivot_of(ctx, a, n)?);
+            let w = ctx.scene.world_matrices()[n];
+            let t = zup_transform(a.vec3("move_m"), a.vec3("rot_deg"), a.vec3("scale"), pivot_of(ctx, a, n, w)?);
             let g = axes::zup_to_gltf_matrix();
-            let mut prims = prims_in_space(&ctx.scene, n, None)?;
+            let mut prims = prims_at(&ctx.scene, n, w)?;
             for p in prims.iter_mut() {
                 p.transform(g * t * g.inverse());
             }
@@ -1030,15 +1066,20 @@ garment, rename.",
         ],
         |ctx, a| {
             let mut res = Vec::new();
-            for n in sel(ctx, a, "objects")? {
+            // Read once (bevel does not change node matrices or which nodes share a mesh, except by its own copies).
+            let nodes = sel(ctx, a, "objects")?;
+            let worlds = ctx.scene.world_matrices();
+            let mut users = ctx.scene.mesh_user_counts();
+            for n in nodes {
                 if ctx.scene.node_mesh(n).is_none() {
                     continue;
                 }
                 if ctx.scene.node_skin(n).is_some() {
                     return Err(Error::msg(format!("op 'bevel': '{}' is skinned; bevel on skinned meshes is not supported", ctx.scene.node_name(n))));
                 }
-                let w = ctx.scene.world_matrices()[n];
-                let (cm, uv) = csg_of(&ctx.scene, n, DMat4::IDENTITY)?;
+                let w = worlds[n];
+                // Same product as `csg_of(.., DMat4::IDENTITY)` (keeps the sign of zero bit-identical).
+                let (cm, uv) = csg_at(&ctx.scene, n, DMat4::IDENTITY * w)?;
                 let o = crate::bevel::BevelOptions { width: a.num("width_m"), segments: a.int("segments").max(1) as usize, angle_deg: a.num("angle_deg") };
                 let (mut out, mut st) = crate::bevel::bevel(&cm, &o).map_err(|e| Error::msg(format!("{e} (object '{}')", ctx.scene.node_name(n))))?;
                 let winv = w.inverse();
@@ -1047,7 +1088,7 @@ garment, rename.",
                 }
                 let hard = if a.bool("harden_normals") { st["faces_before"].as_u64().unwrap_or(0) as usize } else { 0 };
                 let prims = prims_from_csg(&out, uv, a.num("smooth_angle_deg"), hard);
-                let m = ctx.scene.make_mesh_unique(n)?;
+                let m = ctx.scene.make_mesh_unique_counted(n, &mut users)?;
                 ctx.scene.write_mesh(m, &prims)?;
                 st["object"] = json!(ctx.scene.node_name(n));
                 if st["dropped_edges"].as_u64().unwrap_or(0) > 0 {
@@ -1214,14 +1255,14 @@ garment, rename.",
             if !nodes.iter().any(|&n| ctx.scene.node_name(n) == name) {
                 check_new_name(ctx, &name)?;
             }
-            let g = axes::zup_to_gltf_matrix();
-            let _ = g;
+            // World matrices read once, not once for each object (quadratic on many objects).
+            let w = ctx.scene.world_matrices();
             let mut all = Vec::new();
             for &n in &nodes {
                 if ctx.scene.node_skin(n).is_some() {
                     return Err(Error::msg(format!("op 'join': '{}' is skinned; join does not support skinned objects", ctx.scene.node_name(n))));
                 }
-                all.extend(prims_in_space(&ctx.scene, n, None)?);
+                all.extend(prims_at(&ctx.scene, n, w[n])?);
             }
             let merged = merge_same_material(all);
             ctx.scene.remove_nodes(&nodes)?;
@@ -1269,29 +1310,30 @@ garment, rename.",
             opt("scale_m", PType::Num, json!(1.0), "box: metres per UV unit (texture repeat size)"),
         ],
         |ctx, a| {
-            let mut out = Vec::new();
-            for n in sel(ctx, a, "objects")? {
-                let method = a.str("method");
-                if crate::addons::xatlas::UV_METHODS.contains(&method.as_str()) {
-                    let r = edit_prims(&mut ctx.scene, n, |md| crate::addons::xatlas::unwrap(md, &method, a))?;
-                    out.push(json!({"object": ctx.scene.node_name(n), "primitives": r}));
-                } else if method == "box" {
-                    let m = local_to_zup(&ctx.scene, n);
-                    let s = a.num("scale_m");
-                    if s <= 0.0 {
-                        return Err(Error::msg("op 'uv_unwrap': scale_m must be > 0"));
-                    }
-                    edit_prims(&mut ctx.scene, n, |md| {
-                        model::uv_box(md, m, s);
-                        Ok(json!({"method": "box"}))
-                    })?;
-                } else {
-                    let o = crate::uvunwrap::UnwrapOptions { angle_deg: a.num("angle_deg"), margin_px: a.num("margin_px").max(0.0), size_px: a.num("size_px").max(1.0), lscm: true };
-                    let r = edit_prims(&mut ctx.scene, n, |md| Ok(crate::uvunwrap::unwrap(md, &o)))?;
-                    out.push(json!({"object": ctx.scene.node_name(n), "primitives": r}));
-                }
+            let method = a.str("method");
+            if crate::addons::xatlas::UV_METHODS.contains(&method.as_str()) {
+                return edit_selected(ctx, a, |md| crate::addons::xatlas::unwrap(md, &method, a));
             }
-            Ok(json!(out))
+            if method != "box" {
+                let o = crate::uvunwrap::UnwrapOptions { angle_deg: a.num("angle_deg"), margin_px: a.num("margin_px").max(0.0), size_px: a.num("size_px").max(1.0), lscm: true };
+                return edit_selected(ctx, a, |md| Ok(crate::uvunwrap::unwrap(md, &o)));
+            }
+            // Box: the world matrices are read once for all objects (a UV edit does not change them).
+            let nodes = sel(ctx, a, "objects")?;
+            let worlds = ctx.scene.world_matrices();
+            let mut users = ctx.scene.mesh_user_counts();
+            for n in nodes {
+                let m = world_to_zup(worlds[n]);
+                let s = a.num("scale_m");
+                if s <= 0.0 {
+                    return Err(Error::msg("op 'uv_unwrap': scale_m must be > 0"));
+                }
+                edit_prims_counted(&mut ctx.scene, n, &mut users, |md| {
+                    model::uv_box(md, m, s);
+                    Ok(json!({"method": "box"}))
+                })?;
+            }
+            Ok(json!([]))
         },
     ));
 

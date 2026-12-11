@@ -35,7 +35,7 @@ combined work is GPL-3.0-or-later. Blender itself uses the same rule for its bin
 | Daniel Holden, Motion-Matching `ik_two_bone` (via MotionBricks `ik.py`), https://github.com/orangeduck/Motion-Matching. "Copyright (c) 2021 Daniel Holden" | MIT | `crates/hcsmith-motion/src/footlock.rs` (`solve_two_bone_ik`) | Two-joint IK method; MotionBricks keeps this notice in `licenses/Daniel-Holden-MIT-LICENSE.txt`. |
 | NumPy `.npy`/`.npz` file format, RFC 1951 (deflate) | format specifications | `crates/hcsmith-cloth/src/npz.rs` | New code that reads and writes the formats. No code copied. |
 | Blender 5.2.0 EEVEE (`draw/engines/eevee/eevee_light.cc`, `shaders/eevee_light_lib.bsl.hh`, `eevee_light_eval.bsl.hh`, `eevee_ltc_lib.bsl.hh`, `eevee_film.cc`, `eevee_sampling.cc`), `blenlib` `BLI_math_base.h` (`unit_float_to_uchar_clamp`), `imbuf/opencolorio/intern/ocio_impl.cc` (`createDisplayProcessor` order) | GPL-2.0-or-later | `crates/hcsmith-render/src/lights.rs`, `pbr.rs`, `agx.rs` | Light units, influence radius, LTC quad and disk integrals, film filter and TAA jitter, display processor order. See `docs/ported/render.md`. |
-| OpenColorIO 2.5.0 (`src/OpenColorIO/ops/log/LogOpCPU.cpp`, `ops/lut3d/Lut3DOpCPU.cpp`, `ops/lut1d/Lut1DOpCPU.cpp`, `ops/gamma/GammaOpCPU.cpp`, `ops/cdl/CDLOpCPU.cpp`, `ops/gradingtone/GradingTone.cpp`, `GradingToneOpCPU.cpp`), https://opencolorio.org | BSD-3-Clause | `crates/hcsmith-render/src/agx.rs` | CPU math of the ops that the Blender 5.2 config uses for the AgX, Filmic and Standard views (log, tetrahedral and 1D LUT, MonCurve, CDL, GradingTone shadows). See `docs/ported/render.md`. |
+| OpenColorIO 2.5.0 (`src/OpenColorIO/SSE.h`, `ops/log/LogOpCPU.cpp`, `ops/lut3d/Lut3DOpCPU.cpp`, `ops/lut1d/Lut1DOpCPU.cpp`, `ops/gamma/GammaOpCPU.cpp`, `ops/cdl/CDLOpCPU.cpp`, `ops/gradingtone/GradingTone.cpp`, `GradingToneOpCPU.cpp`, `ops/gradingprimary/GradingPrimaryOpCPU.cpp`, `ops/gamma/GammaOpUtils.cpp`), https://opencolorio.org | BSD-3-Clause; Copyright Contributors to the OpenColorIO Project | `crates/hcsmith-render/src/agx.rs`, `crates/hcsmith-image/src/color.rs` | CPU math of the ops that the Blender 5.2 config uses for the AgX, Filmic and Standard views (log, tetrahedral and 1D LUT, MonCurve, CDL, GradingTone shadows, GradingPrimary), with the SSE fast log2, exp2 and power of OPTIMIZATION_DEFAULT (in `color.rs`). See `docs/ported/render.md`. Both files keep the copyright notice, the conditions and the disclaimer of the source; the full text is in "Licence notices" below. |
 | Blender 5.2.0 (commit `fbe6228`) colour management data: `release/datafiles/colormanagement/config.ocio` (matrices and constants) and 10 LUT files (list in "Embedded colour management data" below). Upstream authors: AgX by Troy Sobotka (https://github.com/sobotka/AgX) and Zijun Eary Zhou, Mark Faderbauer, Sakari Kapanen (https://github.com/EaryChow/AgX); Filmic by Troy James Sobotka (https://github.com/sobotka/filmic-blender) | GPL-2.0-or-later (the licence of the Blender source tree; the files have no SPDX line of their own) | `crates/hcsmith-render/data/*.lut` (embedded in the default build), `crates/hcsmith-render/src/agx.rs` (config constants) | Owner decision A (2026-12-10): shipped embedded under the licence of the Blender source tree. See below. |
 
 Methods from published papers (no code copied): Liepa 2003 hole filling (`holefill.rs`), LSCM, Levy et al. 2002
@@ -45,6 +45,40 @@ Not included: a port of the Spring Bones add-on (Artell, `spring_bones.py` 1.10.
 repository https://github.com/artellblender/springbones has no LICENSE file and states no licence (checked 2026-12-08;
 no licence text in the add-on file either). Without a licence grant the port cannot be published under GPL-3.0-or-later,
 so it is not in this repository.
+
+## Licence notices
+
+The BSD-3-Clause licence of OpenColorIO 2.5.0 (https://github.com/AcademySoftwareFoundation/OpenColorIO/blob/v2.5.0/LICENSE).
+It applies to the ported OpenColorIO code in `crates/hcsmith-render/src/agx.rs` and `crates/hcsmith-image/src/color.rs`.
+
+```text
+Copyright Contributors to the OpenColorIO Project.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+* Redistributions of source code must retain the above copyright
+  notice, this list of conditions and the following disclaimer.
+* Redistributions in binary form must reproduce the above copyright
+  notice, this list of conditions and the following disclaimer in the
+  documentation and/or other materials provided with the distribution.
+* Neither the name of the copyright holder nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
 
 ## Embedded colour management data
 

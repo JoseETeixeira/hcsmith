@@ -155,3 +155,27 @@ fn python_render_eevee_tests_pass() {
     assert!(out.status.success(), "{stdout}\n{stderr}");
     assert!(stdout.contains(" 0 failed"), "{stdout}");
 }
+
+#[test]
+fn python_bmesh_native_tests_pass() {
+    // Native element handles of hcsmith.mesh and the packed op transport (packed lists and maps, GC, threaded normals).
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../hcsmith-py/tests/python/test_bmesh_native.py");
+    let dir = tempfile_dir("hcsmith_py_bmesh_native");
+    let out = bin().args(["py", "--venv", "/nonexistent-hcsmith-venv", script, "--", dir.to_str().unwrap()]).env_remove("HCSMITH_VENV").output().unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(out.status.success(), "{stdout}\n{stderr}");
+    assert!(stdout.contains(" 0 failed"), "{stdout}");
+}
+
+#[test]
+fn python_primitive_unit_buffer_tests_pass() {
+    // M7.2: hcsmith.ops.mesh.primitive_*_add, Scene.unit_settings, the mathutils buffer protocol.
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../hcsmith-py/tests/python/test_primitives_units.py");
+    let out = bin().args(["py", "--venv", "/nonexistent-hcsmith-venv", script]).env_remove("HCSMITH_VENV").output().unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stdout}\n{stderr}");
+    assert!(stdout.contains(" 0 failed"), "{stdout}");
+}

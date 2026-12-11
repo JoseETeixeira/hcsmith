@@ -416,6 +416,8 @@ pub struct MeshMeta {
 /// `BMesh`.
 #[derive(Clone, Debug)]
 pub struct BMesh {
+    /// The number of `replace` calls: a Python element iterator stops when it changes.
+    pub epoch: u32,
     pub v: Pool<BMVert>,
     pub e: Pool<BMEdge>,
     pub l: Pool<BMLoop>,
@@ -462,6 +464,7 @@ impl BMesh {
     pub fn new(use_toolflags: bool) -> BMesh {
         let p = if use_toolflags { PCHUNK_TOOLFLAGS } else { PCHUNK_NO_TOOLFLAGS };
         BMesh {
+            epoch: 0,
             v: Pool::new(p[0]),
             e: Pool::new(p[1]),
             l: Pool::new(p[2]),
@@ -479,7 +482,51 @@ impl BMesh {
 
     /// `BM_mesh_clear`: no elements and no layers; new pools.
     pub fn clear(&mut self) {
-        *self = BMesh::new(self.use_toolflags);
+        self.replace(BMesh::new(self.use_toolflags));
+    }
+
+    /// `*self = nb`, and the slot stamps of `nb` continue those of `self` (`Pool::follow`): a Python
+    /// element handle of `self` does not match an element of `nb`. Use it for each replacement of a
+    /// mesh that Python can see.
+    pub fn replace(&mut self, mut nb: BMesh) {
+        nb.v.follow(&self.v);
+        nb.e.follow(&self.e);
+        nb.l.follow(&self.l);
+        nb.f.follow(&self.f);
+        nb.epoch = self.epoch.wrapping_add(1);
+        *self = nb;
+    }
+
+    /// `replace` with a new mesh of `m` (the result of a modifier op). All element handles of
+    /// Python become removed, also when the op keeps the topology (DATA_TRANSFER): the new slots do
+    /// not always hold the same elements (`to_topo` packs the slots and orders edges and loops anew).
+    pub fn replace_topo(&mut self, m: &TopoMesh) {
+        let mut nb = BMesh::new(self.use_toolflags);
+        nb.from_topo(m);
+        self.replace(nb);
+    }
+
+    /// The slot stamp of slot `s` of the pool of kind `k` (`Pool::stamp`).
+    pub fn stamp(&self, k: Kind, s: u32) -> u32 {
+        match k {
+            Kind::Vert => self.v.stamp(s),
+            Kind::Edge => self.e.stamp(s),
+            Kind::Loop => self.l.stamp(s),
+            Kind::Face => self.f.stamp(s),
+        }
+    }
+    /// `true` when slot `s` of the pool of kind `k` holds an element (`Pool::is_used`).
+    pub fn is_used(&self, k: Kind, s: u32) -> bool {
+        super::mempool::stamp_used(self.stamp(k, s))
+    }
+    /// The used slots of kind `k` in iteration order (a snapshot).
+    pub fn slots(&self, k: Kind) -> Vec<u32> {
+        match k {
+            Kind::Vert => self.verts(),
+            Kind::Edge => self.edges(),
+            Kind::Loop => self.loops(),
+            Kind::Face => self.faces(),
+        }
     }
 
     pub fn totvert(&self) -> usize {

@@ -2183,9 +2183,7 @@ pub fn op_mod_subsurf(bm: &mut crate::bm::BMesh, args: &serde_json::Value) -> Re
         m.attrs.retain(|a| a.name != "crease_edge" && a.name != "crease_vert");
     }
     let out = subdivide(&m, &s)?;
-    let mut nb = crate::bm::BMesh::new(bm.use_toolflags);
-    nb.from_topo(&out);
-    *bm = nb;
+    bm.replace_topo(&out);
     Ok(serde_json::json!({"verts": out.verts_len(), "faces": out.faces_len()}))
 }
 
