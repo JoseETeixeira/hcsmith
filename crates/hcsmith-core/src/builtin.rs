@@ -39,14 +39,7 @@ fn objects_p() -> crate::ops::Param {
 
 /// Nodes selected by the `objects` parameter (each entry may be a glob).
 pub fn sel(ctx: &Ctx, a: &Args, key: &str) -> Result<Vec<usize>> {
-    let mut out = Vec::new();
-    for pat in a.strs(key) {
-        for n in ctx.scene.select_objects(&pat)? {
-            if !out.contains(&n) {
-                out.push(n);
-            }
-        }
-    }
+    let out = ctx.scene.select_objects_many(&a.strs(key))?;
     if out.is_empty() {
         return Err(Error::msg(format!("op '{}': no objects selected. Objects: {}", a.op, ctx.scene.object_names().join(", "))));
     }

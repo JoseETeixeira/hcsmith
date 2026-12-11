@@ -1,7 +1,42 @@
-//! Cycles Noise Texture (3D, fBM) port. Sources (Blender v5.2.0, Apache-2.0):
-//! `intern/cycles/util/hash.h` (Jenkins `hash_uint2/3`, `final`), `kernel/svm/noise.h` (scalar `perlin_3d`,
-//! `snoise_3d`), `kernel/svm/fractal_noise.h` (`noise_fbm`), `kernel/svm/noisetex.h` (`noise_texture_3d`,
-//! `svm_node_tex_noise`). All math is f32, in the same order as the C++ code.
+// The functions `fade`, `negate_if`, `grad3`, `tri_mix`, `perlin_3d`, `snoise_wrap` and `snoise_3d` are ported
+// from Blender v5.2.0 `intern/cycles/kernel/svm/noise.h` (adapted code from Open Shading Language).
+// The notice of that source:
+//
+// SPDX-FileCopyrightText: 2009-2010 Sony Pictures Imageworks Inc., et al. All Rights Reserved.
+// SPDX-FileCopyrightText: 2011-2022 Blender Foundation
+//
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are met:
+//
+// 1. Redistributions of source code must retain the above copyright notice, this
+//    list of conditions and the following disclaimer.
+//
+// 2. Redistributions in binary form must reproduce the above copyright notice,
+//    this list of conditions and the following disclaimer in the documentation
+//    and/or other materials provided with the distribution.
+//
+// 3. Neither the name of the copyright holder nor the names of its
+//    contributors may be used to endorse or promote products derived from
+//    this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+// DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+// FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+// DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+// SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+// CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+// OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+//! Cycles Noise Texture (3D, fBM) port. Sources (Blender v5.2.0):
+//! `intern/cycles/util/hash.h` (Jenkins `hash_uint2/3`, `final`; Apache-2.0), `kernel/svm/noise.h` (scalar
+//! `perlin_3d`, `snoise_3d`; BSD-3-Clause, notice above), `kernel/svm/fractal_noise.h` (`noise_fbm`; Apache-2.0),
+//! `kernel/svm/noisetex.h` (`noise_texture_3d`, `svm_node_tex_noise`; Apache-2.0), `util/math_base.h` (`floorfrac`;
+//! Apache-2.0). All math is f32, in the same order as the C++ code.
 
 #[inline]
 fn rot(x: u32, k: u32) -> u32 {
@@ -126,12 +161,21 @@ pub fn perlin_3d(x: f32, y: f32, z: f32) -> f32 {
     )
 }
 
-/// Signed noise, about -1..1 (`snoise_3d`).
-pub fn snoise_3d(p: [f32; 3]) -> f32 {
-    let q = p.map(|c| {
+/// The wrap of `snoise_3d`: `fmod(c, 100000) + precision_correction` on each axis.
+#[inline]
+fn snoise_wrap(p: [f32; 3]) -> [f32; 3] {
+    p.map(|c| {
         let corr = if c.abs() >= 1_000_000.0 { 0.5 } else { 0.0 };
         c % 100_000.0 + corr
-    });
+    })
+}
+
+/// Signed noise, about -1..1 (`snoise_3d`). Fast path from Angelo 2.3.0 (`intern/cycles/kernel/svm/noise.h`,
+/// BSD-3-Clause): when every |p_i| < 100000, the `fmodf` calls are skipped. The wrap gives p_i back for each
+/// value except -0.0: fmod keeps -0.0, and -0.0 + 0.0 (the correction) is +0.0. The output bits do not change,
+/// because `floorfrac(-0.0)` and `floorfrac(+0.0)` both give (+0.0, 0). The test below examines this.
+pub fn snoise_3d(p: [f32; 3]) -> f32 {
+    let q = if p[0].abs() < 100_000.0 && p[1].abs() < 100_000.0 && p[2].abs() < 100_000.0 { p } else { snoise_wrap(p) };
     0.9820 * perlin_3d(q[0], q[1], q[2])
 }
 
@@ -267,5 +311,25 @@ mod tests {
         assert!((a - b).abs() < 1e-2);
         // Integer lattice points give 0 for plain Perlin noise.
         assert_eq!(perlin_3d(1.0, 2.0, 3.0), 0.0);
+    }
+
+    #[test]
+    fn snoise_fast_path_is_bit_identical() {
+        let slow = |p: [f32; 3]| {
+            let q = snoise_wrap(p);
+            0.9820 * perlin_3d(q[0], q[1], q[2])
+        };
+        let mut vals = vec![0.0f32, -0.0, 1e-30, -1e-30, 0.5, -0.5, 99_999.99, -99_999.99, 100_000.0, -100_000.0, 123_456.7, 1e6, -1e6, 3e7];
+        let mut x = 0x9e37_79b9u32;
+        for _ in 0..20_000 {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            vals.push(f32::from_bits(x & 0x7fff_ffff) % 300_000.0 * if x & 1 == 0 { 1.0 } else { -1.0 });
+        }
+        for w in vals.windows(3) {
+            let p = [w[0], w[1], w[2]];
+            assert_eq!(snoise_3d(p).to_bits(), slow(p).to_bits(), "{p:?}");
+        }
     }
 }

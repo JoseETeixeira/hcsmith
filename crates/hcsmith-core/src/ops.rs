@@ -399,14 +399,21 @@ pub fn run_one(reg: &Registry, ctx: &mut Ctx, i: usize, opv: &Value, ro: &RunOpt
             let after = signatures(&ctx.scene);
             let mut changed = Vec::new();
             let mut added = Vec::new();
+            // Hash lookups by name (first entry of a name wins, as a linear find did): one pass over each list,
+            // not a scan of `before` for each object (technique of Angelo 2.3.0 `object_delete_exec`).
+            let mut before_by_name: std::collections::HashMap<&str, &str> = std::collections::HashMap::with_capacity(before.len());
+            for b in &before {
+                before_by_name.entry(b.0.as_str()).or_insert(b.2.as_str());
+            }
             for (name, node, sig) in &after {
-                match before.iter().find(|b| &b.0 == name) {
-                    Some(b) if &b.2 == sig => {}
+                match before_by_name.get(name.as_str()) {
+                    Some(b) if *b == sig.as_str() => {}
                     Some(_) => changed.push(*node),
                     None => added.push(*node),
                 }
             }
-            let removed: Vec<String> = before.iter().filter(|b| !after.iter().any(|a| a.0 == b.0)).map(|b| b.0.clone()).collect();
+            let after_names: std::collections::HashSet<&str> = after.iter().map(|a| a.0.as_str()).collect();
+            let removed: Vec<String> = before.iter().filter(|b| !after_names.contains(b.0.as_str())).map(|b| b.0.clone()).collect();
             // The cut history stays valid only while boolean is the only op that changes the object.
             for r in &removed {
                 ctx.cuts.remove(r);

@@ -321,6 +321,40 @@ impl Scene {
         Ok(out)
     }
 
+    /// `select_objects` for each pattern in order, each node once (first match wins). Same result and the
+    /// same error as a loop over `select_objects`, but with one scene walk: the instances and the names are
+    /// read once, and a name with no '*' or '?' is a hash lookup. Technique from Angelo 2.3.0
+    /// (`editors/object/object_add.cc`, `object_delete_exec`, GPL-2.0-or-later): one pass over the scene
+    /// for all the selected objects, not one scan for each object.
+    pub fn select_objects_many(&self, patterns: &[String]) -> Result<Vec<usize>> {
+        let insts = self.instances();
+        let names: Vec<String> = insts.iter().map(|i| self.node_name(i.node)).collect();
+        let mut by_name: std::collections::HashMap<&str, Vec<usize>> = std::collections::HashMap::new();
+        for (inst, name) in insts.iter().zip(&names) {
+            by_name.entry(name.as_str()).or_default().push(inst.node);
+        }
+        let mut out = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for pattern in patterns {
+            let found: Vec<usize> = if pattern.is_empty() || pattern == "*" {
+                insts.iter().map(|i| i.node).collect()
+            } else if !pattern.contains(['*', '?']) {
+                by_name.get(pattern.as_str()).cloned().unwrap_or_default()
+            } else {
+                insts.iter().zip(&names).filter(|(_, n)| glob_match(pattern, n)).map(|(i, _)| i.node).collect()
+            };
+            if found.is_empty() && !(pattern.is_empty() || pattern == "*") {
+                return Err(Error::msg(format!("no object matches '{pattern}'. Objects: {}", if names.is_empty() { "(none)".into() } else { names.join(", ") })));
+            }
+            for n in found {
+                if seen.insert(n) {
+                    out.push(n);
+                }
+            }
+        }
+        Ok(out)
+    }
+
     pub fn node_mesh(&self, node: usize) -> Option<usize> {
         self.nodes().get(node)?.get("mesh")?.as_u64().map(|m| m as usize)
     }
@@ -1018,4 +1052,50 @@ pub fn glob_match(pat: &str, s: &str) -> bool {
         pi += 1;
     }
     pi == p.len()
+}
+
+#[cfg(test)]
+mod select_many_tests {
+    use super::*;
+
+    /// The loop that `select_objects_many` replaces (the old `sel` in builtin.rs).
+    fn reference(s: &Scene, pats: &[String]) -> Result<Vec<usize>> {
+        let mut out = Vec::new();
+        for p in pats {
+            for n in s.select_objects(p)? {
+                if !out.contains(&n) {
+                    out.push(n);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    #[test]
+    fn select_objects_many_matches_the_loop() {
+        let mut s = Scene::new();
+        let tri = MeshData::from_positions(&[glam::Vec3::ZERO, glam::Vec3::X, glam::Vec3::Y], vec![0, 1, 2]);
+        for name in ["Obj1", "Obj2", "Obj10", "Lamp", "obj1", "A?B", "A*B"] {
+            s.add_object(name, std::slice::from_ref(&tri)).unwrap();
+        }
+        let cases: Vec<Vec<&str>> = vec![
+            vec!["Obj1"],
+            vec!["Obj2", "Obj1", "Obj2"],
+            vec!["Obj*", "Obj1", "Lamp"],
+            vec!["Obj?", "*"],
+            vec![""],
+            vec!["*", "Obj10"],
+            vec!["A?B"],
+            vec!["A*B", "Lamp"],
+            vec!["Obj1", "Missing"],
+            vec!["Nope*"],
+            vec![],
+        ];
+        for c in cases {
+            let pats: Vec<String> = c.iter().map(|x| x.to_string()).collect();
+            let a = s.select_objects_many(&pats).map_err(|e| e.to_string());
+            let b = reference(&s, &pats).map_err(|e| e.to_string());
+            assert_eq!(a, b, "patterns {c:?}");
+        }
+    }
 }

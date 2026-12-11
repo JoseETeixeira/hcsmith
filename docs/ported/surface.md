@@ -6,7 +6,7 @@ Doc group: `surface` (`hcsmith spec surface`). The core doc does not list these 
 |---|---|---|---|
 | `curvature` | Tissue 0.3.76 `weight_tools.py` `curvature_to_vertex_groups`; Blender 5.2 `vertexpaint_dirt.py` `applyVertexDirt` | `crates/hcsmith-core/src/addons/curvature.rs` | GPL-3.0 (Tissue), GPL-2.0-or-later (Blender) |
 | `tessellate` | Tissue 0.3.76 `tessellate_numpy.py` (`tessellate_patch`, fill mode QUAD) | `crates/hcsmith-core/src/addons/tessellate.rs` | GPL-3.0 |
-| `texture_layers` | Ucupaint 3.0.2 layer model; Cycles v5.2.0 SVM nodes (`kernel/svm/*.h`, `kernel/device/cpu/image.h`, `util/hash.h`) | `crates/hcsmith-bake/src/texlayers/` | GPL-3.0 (Ucupaint), Apache-2.0 (Cycles) |
+| `texture_layers` | Ucupaint 3.0.2 layer model; Cycles v5.2.0 SVM nodes (`kernel/svm/*.h`, `kernel/device/cpu/image.h`, `util/hash.h`) | `crates/hcsmith-bake/src/texlayers/` | GPL-3.0 (Ucupaint); Apache-2.0 (Cycles, all files except `kernel/svm/noise.h`); BSD-3-Clause (Cycles `kernel/svm/noise.h`: Copyright 2009-2010 Sony Pictures Imageworks Inc., et al., Copyright 2011-2022 Blender Foundation; the full notice is in `texlayers/noise.rs`) |
 
 ## curvature
 
